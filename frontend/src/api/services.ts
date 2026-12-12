@@ -1,0 +1,651 @@
+import axiosClient from './axiosClient';
+import { formatDateTimeVN, getTodayVNISO } from '../utils/formatDate';
+import {
+  KhuNhaItem,
+  PhongItem,
+  NguoiThueItem,
+  HopDongItem,
+  ChiSoDienNuocItem,
+  DichVuItem,
+  HoaDonItem,
+  YeuCauSuaChuaItem,
+  UserAccount,
+} from './mockData';
+import { LoaiDienNuoc, TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../types';
+
+export interface BackendLoginResponse {
+  token: string;
+  tokenType: string;
+  id: number;
+  email: string;
+  hoTen: string;
+  vaiTro: VaiTro;
+  soDienThoai: string;
+  nguoiThueId?: number;
+  phongId?: number;
+  maPhong?: string;
+  laNguoiDaiDien?: boolean;
+}
+
+export interface ThanhLyResponse {
+  traPhongId: number;
+  hopDongId: number;
+  maHopDong: string;
+  phongId: number;
+  maPhong: string;
+  ngayTraPhong: string;
+  tienCocBanDau: number;
+  congNoConLai: number;
+  tienBoiThuong: number;
+  matCoc?: boolean;
+  tienCocHoanTra: number;
+  tongTienKhachPhaiDongThem: number;
+  ghiChu?: string;
+  thongBao: string;
+}
+
+export interface DashboardThongKe {
+  tongSoPhong: number;
+  phongDangThue: number;
+  phongTrong: number;
+  phongDaDat: number;
+  phongDangSuaChua: number;
+  phongChoThanhLy: number;
+  phongNgungSuDung: number;
+  tyLeLapDay: number;
+  doanhThuDuKienThang: number;
+  tongCongNoChuaThu: number;
+  soHoaDonChuaThanhToan: number;
+  soHopDongSapHetHan: number;
+  soYeuCauSuaChuaChuaXong: number;
+}
+
+export interface NguoiDungItem {
+  id: number;
+  hoTen: string;
+  email: string;
+  soDienThoai?: string;
+  vaiTro: VaiTro;
+  trangThai: boolean;
+  createdAt?: string;
+  nguoiThueId?: number;
+  maPhong?: string;
+}
+
+export interface CreateNguoiDungPayload {
+  hoTen: string;
+  email: string;
+  matKhau: string;
+  soDienThoai?: string;
+  vaiTro: VaiTro;
+}
+
+export interface UpdateNguoiDungPayload {
+  hoTen: string;
+  soDienThoai?: string;
+  vaiTro?: VaiTro;
+  trangThai?: boolean;
+}
+
+export interface CreateHoaDonPayload {
+  phongId: number;
+  thang: number;
+  nam: number;
+  soKwhDien?: number;
+  donGiaDien?: number;
+  soM3Nuoc?: number;
+  donGiaNuoc?: number;
+  hanThanhToan?: string;
+  ghiChu?: string;
+}
+
+export interface ThanhToanPayload {
+  soTien: number;
+  phuongThuc: 'TIEN_MAT' | 'CHUYEN_KHOAN';
+  ngayThanhToan?: string;
+  nganHang?: string;
+  maGiaoDich?: string;
+  nguoiXacNhan?: string;
+  ghiChu?: string;
+}
+
+// Helper map icon đẹp cho dịch vụ lấy từ DB
+function inferServiceIcon(tenDichVu: string): string {
+  const lower = (tenDichVu || '').toLowerCase();
+  if (lower.includes('wifi') || lower.includes('internet')) return '📶';
+  if (lower.includes('rác') || lower.includes('vệ sinh')) return '🧹';
+  if (lower.includes('xe')) return '🛵';
+  if (lower.includes('giặt')) return '🧺';
+  if (lower.includes('an ninh') || lower.includes('quản lý')) return '🛡️';
+  return '⚙️';
+}
+
+// Helper chuẩn hóa dữ liệu Hóa Đơn từ Backend DTO -> Frontend HoaDonItem
+function mapHoaDonFromBackend(raw: any): HoaDonItem {
+  return {
+    id: raw.id,
+    maHoaDon: raw.maHoaDon,
+    phongId: raw.phongId,
+    maPhong: raw.maPhong,
+    tenKhu: raw.tenKhu || '',
+    tenNguoiThue: raw.tenNguoiThue || 'Khách thuê',
+    sdtNguoiThue: raw.sdtNguoiThue || '',
+    thang: raw.thang,
+    nam: raw.nam,
+    tienPhong: Number(raw.tienPhong || 0),
+    tienDien: Number(raw.tienDien || 0),
+    tienNuoc: Number(raw.tienNuoc || 0),
+    tienDichVu: Number(raw.tienDichVu || 0),
+    tienSuaChua: Number(raw.tienSuaChua || 0),
+    tongTien: Number(raw.tongTien || 0),
+    daThanhToan: Number(raw.daThanhToan || 0),
+    conLai: Number(raw.conLai || 0),
+    trangThai: raw.trangThai as TrangThaiHoaDon,
+    hanThanhToan: raw.hanThanhToan || '',
+    ngayTao: raw.ngayTao ? String(raw.ngayTao).slice(0, 10) : getTodayVNISO(),
+    chiTiet: (raw.chiTiet || []).map((ct: any) => ({
+      loai: ct.loai,
+      moTa: ct.moTa,
+      soLuong: Number(ct.soLuong || 1),
+      donGia: Number(ct.donGia || 0),
+      thanhTien: Number(ct.thanhTien || 0),
+    })),
+    lichSuThanhToan: (raw.lichSuThanhToan || []).map((tt: any) => ({
+      id: tt.id,
+      hoaDonId: tt.hoaDonId ?? raw.id,
+      soTien: Number(tt.soTien || 0),
+      ngayThanhToan: tt.ngayThanhToan || '',
+      phuongThuc: tt.phuongThuc || 'TIEN_MAT',
+      nganHang: tt.nganHang || '',
+      maGiaoDich: tt.maGiaoDich || '',
+      nguoiXacNhan: tt.nguoiXacNhan || 'Quản lý / Nhân viên',
+      ghiChu: tt.ghiChu || '',
+    })),
+    ghiChu: raw.ghiChu || '',
+  };
+}
+
+// Helper chuẩn hóa dữ liệu Sửa Chữa từ Backend DTO -> Frontend YeuCauSuaChuaItem
+function mapSuaChuaFromBackend(raw: any): YeuCauSuaChuaItem {
+  const fullContent: string = raw.noiDung || '';
+  let tieuDe = fullContent;
+  let noiDung = fullContent;
+  // Tách tiêu đề nếu có định dạng "[Tiêu đề] Nội dung"
+  const match = fullContent.match(/^\[(.+?)\]\s*([\s\S]*)$/);
+  if (match) {
+    tieuDe = match[1];
+    noiDung = match[2] || match[1];
+  } else if (fullContent.length > 60) {
+    tieuDe = fullContent.slice(0, 60) + '...';
+  }
+
+  return {
+    id: raw.id,
+    maYeuCau: raw.maYeuCau,
+    phongId: raw.phongId,
+    maPhong: raw.maPhong,
+    taiSanPhongId: raw.taiSanPhongId ?? undefined,
+    tenThietBi: raw.tenThietBi || undefined,
+    nguoiGui: raw.tenNguoiGui || 'Khách thuê',
+    sdtNguoiGui: raw.sdtNguoiGui || '',
+    tieuDe,
+    noiDung,
+    ngayGui: raw.ngayGui ? formatDateTimeVN(raw.ngayGui) : '',
+    trangThai: raw.trangThai,
+    mucDoUuTien: 'TRUNG_BINH',
+    nhanVienXuLy: raw.tenNhanVienXuLy || 'Chưa phân công',
+    chiPhi: Number(raw.chiPhi || 0),
+    benChiTra: raw.benChiTra === 'KHACH_THUE' ? 'KHACH_THUE' : 'CHU_TRO',
+    hoaDonId: raw.hoaDonId ?? undefined,
+    maHoaDon: raw.maHoaDon || undefined,
+    ghiChu: raw.ngayHoanThanh ? `Hoàn thành lúc: ${formatDateTimeVN(raw.ngayHoanThanh)}` : '',
+  };
+}
+
+export const authApi = {
+  login: async (email: string, matKhau: string): Promise<BackendLoginResponse> => {
+    const { data } = await axiosClient.post<BackendLoginResponse>('/auth/login', { email, matKhau });
+    return data;
+  },
+  toUserAccount: (res: BackendLoginResponse): UserAccount => ({
+    id: res.id,
+    email: res.email,
+    hoTen: res.hoTen,
+    vaiTro: res.vaiTro,
+    soDienThoai: res.soDienThoai || '',
+    nguoiThueId: res.nguoiThueId,
+    phongId: res.phongId,
+    maPhong: res.maPhong,
+    laNguoiDaiDien: res.laNguoiDaiDien,
+  }),
+};
+
+export const khuNhaApi = {
+  getAll: async (): Promise<KhuNhaItem[]> => {
+    const { data } = await axiosClient.get<KhuNhaItem[]>('/khu-nha');
+    return data;
+  },
+};
+
+function mapPhongFromBackend(p: any): PhongItem {
+  return {
+    ...p,
+    dienTich: Number(p.dienTich || 0),
+    giaThue: Number(p.giaThue || 0),
+    diaChiKhu: p.diaChiKhu || '',
+    noiThat: p.noiThat || '',
+    hinhAnh: p.hinhAnh || (p.hinhAnhList && p.hinhAnhList[0]?.url) || '',
+    hinhAnhList: (p.hinhAnhList || []).map((img: any) => ({
+      id: img.id,
+      url: img.url,
+      moTa: img.moTa || '',
+      laAnhBia: Boolean(img.laAnhBia),
+      thuTu: Number(img.thuTu || 0),
+    })),
+    danhSachNoiThat: (p.danhSachNoiThat || []).map((nt: any) => ({
+      taiSanPhongId: nt.taiSanPhongId ?? undefined,
+      tenTaiSan: nt.tenTaiSan,
+      soLuong: Number(nt.soLuong || 1),
+      tinhTrang: nt.tinhTrang || 'TOT',
+      ghiChu: nt.ghiChu || '',
+    })),
+    nguoiDangO: p.nguoiDangO || [],
+    soNguoiHienTai: Number(p.soNguoiHienTai ?? (p.danhSachNguoiO?.length || p.nguoiDangO?.length || 0)),
+    nguoiDaiDienId: p.nguoiDaiDienId ?? undefined,
+    nguoiDaiDienTen: p.nguoiDaiDienTen ?? undefined,
+    danhSachNguoiO: (p.danhSachNguoiO || []).map((m: any) => ({
+      nguoiThueId: m.nguoiThueId,
+      hoTen: m.hoTen,
+      soDienThoai: m.soDienThoai || '',
+      cccd: m.cccd || '',
+      email: m.email || '',
+      laNguoiDaiDien: Boolean(m.laNguoiDaiDien),
+      coTaiKhoan: Boolean(m.coTaiKhoan),
+    })),
+    hopDongHienTai: p.hopDongHienTai
+      ? {
+          id: Number(p.hopDongHienTai.id),
+          maHopDong: p.hopDongHienTai.maHopDong,
+          ngayBatDau: p.hopDongHienTai.ngayBatDau,
+          ngayKetThuc: p.hopDongHienTai.ngayKetThuc,
+          tienThue: Number(p.hopDongHienTai.tienThue || 0),
+          tienCoc: Number(p.hopDongHienTai.tienCoc || 0),
+          chuKyThanhToan: Number(p.hopDongHienTai.chuKyThanhToan || 1),
+          ngayThanhToanHangThang: Number(p.hopDongHienTai.ngayThanhToanHangThang || 5),
+          trangThai: p.hopDongHienTai.trangThai,
+          quyDinh: p.hopDongHienTai.quyDinh || '',
+        }
+      : null,
+    danhSachDichVu: (p.danhSachDichVu || []).map((dv: any) => ({
+      id: Number(dv.id),
+      dichVuId: Number(dv.dichVuId),
+      tenDichVu: dv.tenDichVu,
+      donGia: Number(dv.donGia || 0),
+      donViTinh: dv.donViTinh || 'THANG',
+      soLuong: Number(dv.soLuong || 1),
+      thanhTien: Number(dv.thanhTien || 0),
+      ngayBatDau: dv.ngayBatDau,
+      trangThaiDichVu: dv.trangThaiDichVu !== false,
+    })),
+  };
+}
+
+export const publicApi = {
+  getRooms: async (params?: { khuNhaId?: number; trangThai?: TrangThaiPhong }): Promise<PhongItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/public/phong', { params });
+    return data.map(mapPhongFromBackend);
+  },
+  getKhuNha: async (): Promise<KhuNhaItem[]> => {
+    const { data } = await axiosClient.get<KhuNhaItem[]>('/public/khu-nha');
+    return data;
+  },
+};
+
+export const phongApi = {
+  getAll: async (params?: { khuNhaId?: number; trangThai?: TrangThaiPhong }): Promise<PhongItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/phong', { params });
+    return data.map(mapPhongFromBackend);
+  },
+  create: async (payload: Partial<PhongItem>): Promise<PhongItem> => {
+    const { data } = await axiosClient.post('/phong', payload);
+    return mapPhongFromBackend(data);
+  },
+  update: async (id: number, payload: Partial<PhongItem>): Promise<PhongItem> => {
+    const { data } = await axiosClient.put(`/phong/${id}`, payload);
+    return mapPhongFromBackend(data);
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/phong/${id}`);
+  },
+  addImageUrl: async (
+    phongId: number,
+    payload: { url: string; moTa?: string; laAnhBia?: boolean }
+  ): Promise<PhongItem> => {
+    const { data } = await axiosClient.post(`/phong/${phongId}/hinh-anh`, payload);
+    return mapPhongFromBackend(data);
+  },
+  uploadImages: async (phongId: number, files: File[], moTa?: string): Promise<PhongItem> => {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+    if (moTa) formData.append('moTa', moTa);
+    const { data } = await axiosClient.post(`/phong/${phongId}/hinh-anh/upload`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return mapPhongFromBackend(data);
+  },
+  setCoverImage: async (phongId: number, imageId: number): Promise<PhongItem> => {
+    const { data } = await axiosClient.patch(`/phong/${phongId}/hinh-anh/${imageId}/bia`);
+    return mapPhongFromBackend(data);
+  },
+  deleteImage: async (phongId: number, imageId: number): Promise<PhongItem> => {
+    const { data } = await axiosClient.delete(`/phong/${phongId}/hinh-anh/${imageId}`);
+    return mapPhongFromBackend(data);
+  },
+};
+
+export interface NguoiThueSavePayload {
+  hoTen?: string;
+  cccd?: string;
+  ngaySinh?: string;
+  gioiTinh?: 'NAM' | 'NU' | 'KHAC';
+  soDienThoai?: string;
+  email?: string;
+  diaChiThuongTru?: string;
+  nguoiLienHeKhanCap?: string;
+  sdtKhanCap?: string;
+  trangThai?: string;
+  phongId?: number | null;
+  laNguoiDaiDien?: boolean;
+  capNhatPhong?: boolean;
+  capTaiKhoan?: boolean;
+  matKhau?: string;
+}
+
+export const nguoiThueApi = {
+  getAll: async (): Promise<NguoiThueItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/nguoi-thue');
+    return data.map((t) => ({
+      ...t,
+      ngayVaoO: t.ngayBatDauThue || t.ngaySinh || '',
+      trangThai: t.trangThai || 'DANG_THUE',
+      coTaiKhoan: Boolean(t.coTaiKhoan || t.nguoiDungId),
+      taiKhoanHoatDong: t.taiKhoanHoatDong !== undefined ? Boolean(t.taiKhoanHoatDong) : undefined,
+      laNguoiDaiDien: t.laNguoiDaiDien !== undefined ? t.laNguoiDaiDien : undefined,
+      phanLoai: t.phanLoai || (t.maPhong ? 'DANG_THUE' : 'KHACH_MOI'),
+      tongSoHopDong: Number(t.tongSoHopDong || 0),
+      ngayBatDauThue: t.ngayBatDauThue || undefined,
+      maPhongCuGanNhat: t.maPhongCuGanNhat || undefined,
+      ngayTraPhongGanNhat: t.ngayTraPhongGanNhat || undefined,
+      ngayTao: t.ngayTao || undefined,
+      coTheXoa: t.coTheXoa !== undefined ? Boolean(t.coTheXoa) : !t.maPhong,
+      lyDoKhongTheXoa: t.lyDoKhongTheXoa || undefined,
+    }));
+  },
+  create: async (payload: NguoiThueSavePayload): Promise<NguoiThueItem> => {
+    const { data } = await axiosClient.post('/nguoi-thue', payload);
+    return data;
+  },
+  update: async (id: number, payload: NguoiThueSavePayload): Promise<NguoiThueItem> => {
+    const { data } = await axiosClient.put(`/nguoi-thue/${id}`, payload);
+    return data;
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/nguoi-thue/${id}`);
+  },
+};
+
+export const nguoiDungApi = {
+  getAll: async (vaiTro?: VaiTro): Promise<NguoiDungItem[]> => {
+    const { data } = await axiosClient.get<NguoiDungItem[]>('/nguoi-dung', {
+      params: vaiTro ? { vaiTro } : undefined,
+    });
+    return data;
+  },
+  create: async (payload: CreateNguoiDungPayload): Promise<NguoiDungItem> => {
+    const { data } = await axiosClient.post<NguoiDungItem>('/nguoi-dung', payload);
+    return data;
+  },
+  update: async (id: number, payload: UpdateNguoiDungPayload): Promise<NguoiDungItem> => {
+    const { data } = await axiosClient.put<NguoiDungItem>(`/nguoi-dung/${id}`, payload);
+    return data;
+  },
+  toggleTrangThai: async (id: number): Promise<NguoiDungItem> => {
+    const { data } = await axiosClient.patch<NguoiDungItem>(`/nguoi-dung/${id}/trang-thai`);
+    return data;
+  },
+  resetPassword: async (id: number, matKhauMoi: string): Promise<void> => {
+    await axiosClient.patch(`/nguoi-dung/${id}/dat-lai-mat-khau`, { matKhauMoi });
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/nguoi-dung/${id}`);
+  },
+};
+
+export const hopDongApi = {
+  getAll: async (params?: { trangThai?: TrangThaiHopDong; phongId?: number }): Promise<HopDongItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/hop-dong', { params });
+    return data.map((h) => ({
+      ...h,
+      tienThue: Number(h.tienThue || 0),
+      tienCoc: Number(h.tienCoc || 0),
+      soNguoiToiDa: h.soNguoiToiDa != null ? Number(h.soNguoiToiDa) : undefined,
+      danhSachThanhVien: h.danhSachThanhVien || [],
+      danhSachNguoiO: (h.danhSachNguoiO || []).map((m: any) => ({
+        nguoiThueId: m.nguoiThueId,
+        hoTen: m.hoTen,
+        soDienThoai: m.soDienThoai || '',
+        cccd: m.cccd || '',
+        laNguoiDaiDien: Boolean(m.laNguoiDaiDien),
+        coTaiKhoan: Boolean(m.coTaiKhoan),
+      })),
+    }));
+  },
+  create: async (payload: {
+    maHopDong?: string;
+    phongId: number;
+    nguoiDaiDienId: number;
+    thanhVienIds?: number[];
+    ngayBatDau: string;
+    ngayKetThuc: string;
+    tienThue: number;
+    tienCoc: number;
+    chuKyThanhToan?: number;
+    ngayThanhToanHangThang?: number;
+    quyDinh?: string;
+    trangThai?: TrangThaiHopDong;
+  }): Promise<HopDongItem> => {
+    const { data } = await axiosClient.post('/hop-dong', payload);
+    return data;
+  },
+  update: async (
+    id: number,
+    payload: {
+      tienThue: number;
+      tienCoc: number;
+      chuKyThanhToan: number;
+      ngayThanhToanHangThang: number;
+      quyDinh?: string;
+    }
+  ): Promise<HopDongItem> => {
+    const { data } = await axiosClient.put(`/hop-dong/${id}`, payload);
+    return data;
+  },
+  thanhLy: async (
+    id: number,
+    payload?: { tienBoiThuong?: number; ngayTraPhong?: string; ghiChu?: string; matCoc?: boolean }
+  ): Promise<ThanhLyResponse> => {
+    const { data } = await axiosClient.post<ThanhLyResponse>(`/hop-dong/${id}/thanh-ly`, payload || {});
+    return data;
+  },
+  huy: async (id: number, lyDo?: string): Promise<HopDongItem> => {
+    const { data } = await axiosClient.post(`/hop-dong/${id}/huy`, { lyDo });
+    return data;
+  },
+  giaHan: async (
+    id: number,
+    payload: { ngayKetThucMoi: string; tienThueMoi?: number; ghiChu?: string }
+  ): Promise<HopDongItem> => {
+    const { data } = await axiosClient.put(`/hop-dong/${id}/gia-han`, payload);
+    return data;
+  },
+  updateThanhVien: async (
+    id: number,
+    payload: { nguoiDaiDienId: number; thanhVienIds: number[] }
+  ): Promise<HopDongItem> => {
+    const { data } = await axiosClient.put(`/hop-dong/${id}/thanh-vien`, payload);
+    return data;
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/hop-dong/${id}`);
+  },
+};
+
+export const chiSoApi = {
+  getAll: async (params?: { phongId?: number; thang?: number; nam?: number }): Promise<ChiSoDienNuocItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/dien-nuoc', { params });
+    return data.map((c) => ({
+      ...c,
+      chiSoCu: Number(c.chiSoCu || 0),
+      chiSoMoi: Number(c.chiSoMoi || 0),
+      soTieuThu: Number(c.soTieuThu || 0),
+      donGia: Number(c.donGia || 0),
+      thanhTien: Number(c.thanhTien || 0),
+    }));
+  },
+  create: async (payload: {
+    phongId: number;
+    thang: number;
+    nam: number;
+    loai: LoaiDienNuoc;
+    chiSoCu: number;
+    chiSoMoi: number;
+    donGia: number;
+    nguoiGhi?: string;
+    ngayGhi?: string;
+  }): Promise<ChiSoDienNuocItem> => {
+    const { data } = await axiosClient.post('/dien-nuoc', payload);
+    return data;
+  },
+};
+
+export const dichVuApi = {
+  getAll: async (): Promise<DichVuItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/dich-vu');
+    return data.map((d) => ({
+      ...d,
+      donGia: Number(d.donGia || 0),
+      icon: inferServiceIcon(d.tenDichVu),
+    }));
+  },
+  create: async (payload: Omit<DichVuItem, 'id' | 'icon'>): Promise<DichVuItem> => {
+    const { data } = await axiosClient.post('/dich-vu', payload);
+    return { ...data, donGia: Number(data.donGia || 0), icon: inferServiceIcon(data.tenDichVu) };
+  },
+  update: async (id: number, payload: Omit<DichVuItem, 'id' | 'icon'>): Promise<DichVuItem> => {
+    const { data } = await axiosClient.put(`/dich-vu/${id}`, payload);
+    return { ...data, donGia: Number(data.donGia || 0), icon: inferServiceIcon(data.tenDichVu) };
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/dich-vu/${id}`);
+  },
+  dangKyChoPhong: async (payload: {
+    phongId: number;
+    dichVuId: number;
+    soLuong: number;
+    ngayBatDau?: string;
+  }): Promise<void> => {
+    await axiosClient.post('/dich-vu/phong', payload);
+  },
+  capNhatSoLuongDichVuPhong: async (dichVuPhongId: number, soLuong: number): Promise<void> => {
+    await axiosClient.patch(`/dich-vu/phong/${dichVuPhongId}`, { soLuong });
+  },
+  huyDichVuPhong: async (dichVuPhongId: number): Promise<void> => {
+    await axiosClient.delete(`/dich-vu/phong/${dichVuPhongId}`);
+  },
+};
+
+export const hoaDonApi = {
+  getAll: async (params?: { phongId?: number; trangThai?: TrangThaiHoaDon }): Promise<HoaDonItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/hoa-don', { params });
+    return data.map(mapHoaDonFromBackend);
+  },
+  create: async (payload: CreateHoaDonPayload): Promise<HoaDonItem> => {
+    const { data } = await axiosClient.post('/hoa-don', payload);
+    return mapHoaDonFromBackend(data);
+  },
+  thanhToan: async (id: number, payload: ThanhToanPayload): Promise<HoaDonItem> => {
+    const { data } = await axiosClient.post(`/hoa-don/${id}/thanh-toan`, payload);
+    return mapHoaDonFromBackend(data);
+  },
+  huy: async (id: number): Promise<HoaDonItem> => {
+    const { data } = await axiosClient.post(`/hoa-don/${id}/huy`);
+    return mapHoaDonFromBackend(data);
+  },
+};
+
+export const suaChuaApi = {
+  getAll: async (params?: { phongId?: number }): Promise<YeuCauSuaChuaItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/sua-chua', { params });
+    return data.map(mapSuaChuaFromBackend);
+  },
+  create: async (payload: {
+    phongId: number;
+    nguoiGuiId?: number;
+    taiSanPhongId?: number;
+    tenThietBi?: string;
+    noiDung: string;
+    hinhAnh?: string;
+  }): Promise<YeuCauSuaChuaItem> => {
+    const { data } = await axiosClient.post('/sua-chua', payload);
+    return mapSuaChuaFromBackend(data);
+  },
+  capNhat: async (
+    id: number,
+    payload: { trangThai: string; nhanVienXuLyId?: number; chiPhi?: number; benChiTra?: 'CHU_TRO' | 'KHACH_THUE' }
+  ): Promise<YeuCauSuaChuaItem> => {
+    const { data } = await axiosClient.put(`/sua-chua/${id}`, payload);
+    return mapSuaChuaFromBackend(data);
+  },
+};
+
+export const dashboardApi = {
+  getThongKe: async (): Promise<DashboardThongKe> => {
+    const { data } = await axiosClient.get<DashboardThongKe>('/dashboard/thong-ke');
+    return data;
+  },
+};
+
+export interface ThongBaoItem {
+  id: number;
+  thongBaoId: number;
+  tieuDe: string;
+  noiDung: string;
+  loai: string;
+  tenNguoiGui: string;
+  ngayGui: string;
+  daDoc: boolean;
+  ngayDoc?: string | null;
+}
+
+export const thongBaoApi = {
+  getMyNotifications: async (): Promise<ThongBaoItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/thong-bao/cua-toi');
+    return data.map((tb) => ({
+      id: Number(tb.id),
+      thongBaoId: Number(tb.thongBaoId),
+      tieuDe: tb.tieuDe || 'Thông báo hệ thống',
+      noiDung: tb.noiDung || '',
+      loai: tb.loai || 'THONG_BAO_CHUNG',
+      tenNguoiGui: tb.tenNguoiGui || 'Ban quản lý',
+      ngayGui: formatDateTimeVN(tb.ngayGui),
+      daDoc: Boolean(tb.daDoc),
+      ngayDoc: tb.ngayDoc ? formatDateTimeVN(tb.ngayDoc) : null,
+    }));
+  },
+  markAsRead: async (id: number): Promise<void> => {
+    await axiosClient.patch(`/thong-bao/${id}/da-doc`);
+  },
+  markAllAsRead: async (): Promise<void> => {
+    await axiosClient.patch('/thong-bao/da-doc-tat-ca');
+  },
+};

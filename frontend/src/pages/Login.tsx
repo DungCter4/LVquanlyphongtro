@@ -1,0 +1,250 @@
+import React, { useState } from 'react';
+import { Card, Form, Input, Button, Typography, Space, Divider, Alert, Row, Col } from 'antd';
+import {
+  UserOutlined,
+  LockOutlined,
+  CrownOutlined,
+  ShopOutlined,
+  TeamOutlined,
+  SolutionOutlined,
+  HomeOutlined,
+  ArrowRightOutlined,
+} from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { VaiTro } from '../types';
+
+const { Title, Text, Paragraph } = Typography;
+
+export const Login: React.FC = () => {
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+  const { login, quickLoginAsRole } = useAuth();
+  const navigate = useNavigate();
+
+  const onFinish = async (values: { email: string; matKhau: string }) => {
+    try {
+      setLoading(true);
+      setErrorMessage('');
+      const res = await login(values.email, values.matKhau);
+      if (res.success) {
+        navigate('/');
+      } else {
+        setErrorMessage(
+          res.message || 'Tài khoản hoặc mật khẩu không chính xác! (Mật khẩu mặc định hệ thống: 123456)'
+        );
+      }
+    } catch (err: any) {
+      setErrorMessage('Đã xảy ra lỗi khi đăng nhập.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleQuickLogin = async (role: VaiTro) => {
+    try {
+      setLoading(true);
+      setErrorMessage('');
+      const res = await quickLoginAsRole(role);
+      if (res.success) {
+        navigate('/');
+      } else {
+        setErrorMessage(res.message || 'Không thể đăng nhập nhanh vào máy chủ Backend.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        background: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 50%, #60a5fa 100%)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+      }}
+    >
+      <Card
+        style={{
+          width: '100%',
+          maxWidth: 960,
+          borderRadius: 16,
+          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+          overflow: 'hidden',
+          padding: 0,
+        }}
+        bodyStyle={{ padding: 0 }}
+      >
+        <Row>
+          {/* Cột trái: Giới thiệu hệ thống */}
+          <Col
+            xs={0}
+            md={11}
+            style={{
+              background: '#0f172a',
+              color: '#fff',
+              padding: '40px 32px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: 36, marginBottom: 8 }}>🏢</div>
+              <Title level={3} style={{ color: '#fff', marginBottom: 12 }}>
+                Quản Lý Phòng Trọ
+              </Title>
+              <Paragraph style={{ color: '#94a3b8', fontSize: 14 }}>
+                Hệ thống số hóa toàn diện quy trình vận hành khu nhà trọ, ký kết hợp đồng, tính tiền điện nước và theo dõi công nợ.
+              </Paragraph>
+
+              <div style={{ marginTop: 28, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ background: '#1e293b', padding: '6px 10px', borderRadius: 8, color: '#38bdf8' }}>✓</div>
+                  <Text style={{ color: '#e2e8f0' }}>Quản lý phòng trống & hình ảnh nội thất thực tế</Text>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ background: '#1e293b', padding: '6px 10px', borderRadius: 8, color: '#38bdf8' }}>✓</div>
+                  <Text style={{ color: '#e2e8f0' }}>Chốt chỉ số điện nước & tính hóa đơn tự động</Text>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ background: '#1e293b', padding: '6px 10px', borderRadius: 8, color: '#38bdf8' }}>✓</div>
+                  <Text style={{ color: '#e2e8f0' }}>Hợp đồng thuê điện tử & nhắc hạn đóng tiền</Text>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <div style={{ background: '#1e293b', padding: '6px 10px', borderRadius: 8, color: '#38bdf8' }}>✓</div>
+                  <Text style={{ color: '#e2e8f0' }}>Cổng tra cứu cho cư dân & thanh toán VietQR</Text>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  marginTop: 28,
+                  padding: '14px 16px',
+                  borderRadius: 12,
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(52, 211, 153, 0.35)',
+                }}
+              >
+                <div style={{ fontSize: 13, color: '#a7f3d0', fontWeight: 600, marginBottom: 8 }}>
+                  Bạn đang tìm phòng trọ để thuê?
+                </div>
+                <Button
+                  type="primary"
+                  block
+                  icon={<HomeOutlined />}
+                  onClick={() => navigate('/xem-phong')}
+                  style={{
+                    background: '#10b981',
+                    borderColor: '#10b981',
+                    fontWeight: 600,
+                    borderRadius: 8,
+                    height: 40,
+                  }}
+                >
+                  Xem phòng trống ngay <ArrowRightOutlined />
+                </Button>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 32, paddingTop: 16, borderTop: '1px solid #334155', color: '#64748b', fontSize: 12 }}>
+              Nền tảng Quản Lý Nhà Trọ & Căn Hộ Cho Thuê Chuyên Nghiệp
+            </div>
+          </Col>
+
+          {/* Cột phải: Form đăng nhập */}
+          <Col xs={24} md={13} style={{ padding: '40px 36px' }}>
+            <div style={{ textAlign: 'center', marginBottom: 24 }}>
+              <Title level={3} style={{ marginBottom: 4, color: '#1e293b' }}>
+                Đăng Nhập
+              </Title>
+              <Text type="secondary">Vui lòng đăng nhập để tiếp tục làm việc</Text>
+            </div>
+
+            {errorMessage && (
+              <Alert message={errorMessage} type="error" showIcon style={{ marginBottom: 20 }} />
+            )}
+
+            <Form layout="vertical" onFinish={onFinish} initialValues={{ email: 'quanly@phongtro.com', matKhau: '123456' }}>
+              <Form.Item
+                label="Email / Tên đăng nhập"
+                name="email"
+                rules={[{ required: true, message: 'Vui lòng nhập email!' }]}
+              >
+                <Input size="large" prefix={<UserOutlined />} placeholder="Ví dụ: quanly@phongtro.com" />
+              </Form.Item>
+
+              <Form.Item
+                label="Mật khẩu"
+                name="matKhau"
+                rules={[{ required: true, message: 'Vui lòng nhập mật khẩu!' }]}
+              >
+                <Input.Password size="large" prefix={<LockOutlined />} placeholder="Nhập mật khẩu" />
+              </Form.Item>
+
+              <Button type="primary" htmlType="submit" size="large" block loading={loading} style={{ height: 44, fontWeight: 600 }}>
+                Đăng nhập hệ thống
+              </Button>
+
+              <Button
+                size="large"
+                block
+                icon={<HomeOutlined style={{ color: '#059669' }} />}
+                onClick={() => navigate('/xem-phong')}
+                style={{
+                  marginTop: 10,
+                  height: 42,
+                  fontWeight: 600,
+                  color: '#059669',
+                  borderColor: '#86efac',
+                  background: '#f0fdf4',
+                }}
+              >
+                Xem phòng trọ (Chưa cần đăng nhập)
+              </Button>
+            </Form>
+
+            <Divider style={{ margin: '20px 0', fontSize: 13, color: '#94a3b8' }}>
+              HOẶC ĐĂNG NHẬP NHANH (QUICK DEMO)
+            </Divider>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <Button
+                icon={<CrownOutlined style={{ color: '#d946ef' }} />}
+                onClick={() => handleQuickLogin(VaiTro.ADMIN)}
+              >
+                Admin (Quản trị)
+              </Button>
+
+              <Button
+                type="dashed"
+                icon={<ShopOutlined style={{ color: '#2563eb' }} />}
+                onClick={() => handleQuickLogin(VaiTro.QUAN_LY)}
+                style={{ borderColor: '#2563eb', color: '#2563eb', fontWeight: 600 }}
+              >
+                Chủ trọ / Quản lý
+              </Button>
+
+              <Button
+                icon={<TeamOutlined style={{ color: '#ea580c' }} />}
+                onClick={() => handleQuickLogin(VaiTro.NHAN_VIEN)}
+              >
+                Nhân viên
+              </Button>
+
+              <Button
+                icon={<SolutionOutlined style={{ color: '#16a34a' }} />}
+                onClick={() => handleQuickLogin(VaiTro.NGUOI_THUE)}
+              >
+                Khách thuê phòng
+              </Button>
+            </div>
+          </Col>
+        </Row>
+      </Card>
+    </div>
+  );
+};

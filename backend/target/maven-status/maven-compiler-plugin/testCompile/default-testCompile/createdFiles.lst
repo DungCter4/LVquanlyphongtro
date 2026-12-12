@@ -1,0 +1,7 @@
+com\phongtro\service\ThongBaoServiceTest.class
+com\phongtro\service\NguoiDungServiceTest.class
+com\phongtro\service\HoaDonServiceTest.class
+com\phongtro\service\HopDongServiceTest.class
+com\phongtro\service\YeuCauSuaChuaServiceTest.class
+com\phongtro\service\ChiSoDienNuocServiceTest.class
+com\phongtro\service\PhongAndAuthServiceTest.class

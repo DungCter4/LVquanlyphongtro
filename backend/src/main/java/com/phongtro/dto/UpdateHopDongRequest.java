@@ -1,0 +1,39 @@
+package com.phongtro.dto;
+
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class UpdateHopDongRequest {
+
+    @NotNull(message = "Tiền thuê hàng tháng không được để trống")
+    @DecimalMin(value = "1000.0", message = "Tiền thuê phải lớn hơn 0")
+    private BigDecimal tienThue;
+
+    @NotNull(message = "Tiền cọc không được để trống")
+    @DecimalMin(value = "0.0", message = "Tiền cọc không được âm")
+    private BigDecimal tienCoc;
+
+    @NotNull(message = "Chu kỳ thanh toán không được để trống")
+    @Min(value = 1, message = "Chu kỳ thanh toán tối thiểu 1 tháng")
+    @Max(value = 12, message = "Chu kỳ thanh toán tối đa 12 tháng")
+    private Integer chuKyThanhToan;
+
+    @NotNull(message = "Ngày đóng tiền hàng tháng không được để trống")
+    @Min(value = 1, message = "Ngày thanh toán từ 1 đến 28")
+    @Max(value = 28, message = "Ngày thanh toán từ 1 đến 28")
+    private Integer ngayThanhToanHangThang;
+
+    private String quyDinh;
+}

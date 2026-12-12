@@ -1,0 +1,43 @@
+package com.phongtro.dto;
+
+import com.phongtro.enums.TrangThaiHoaDon;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class HoaDonResponse {
+    private Long id;
+    private String maHoaDon;
+    private Long hopDongId;
+    private Long phongId;
+    private String maPhong;
+    private String tenKhu;
+    private String tenNguoiThue;
+    private String sdtNguoiThue;
+    private Integer thang;
+    private Integer nam;
+    private BigDecimal tienPhong;
+    private BigDecimal tienDien;
+    private BigDecimal tienNuoc;
+    private BigDecimal tienDichVu;
+    private BigDecimal tienSuaChua;
+    private BigDecimal tongTien;
+    private BigDecimal daThanhToan;
+    private BigDecimal conLai;
+    private TrangThaiHoaDon trangThai;
+    private LocalDate hanThanhToan;
+    private LocalDateTime ngayTao;
+    private String ghiChu;
+    private List<ChiTietHoaDonDTO> chiTiet;
+    private List<ThanhToanResponse> lichSuThanhToan;
+}
