@@ -2034,17 +2034,18 @@ export const AdminFinancialDashboard: React.FC<{
       )}
 
       {/* Thanh chuyển 2 Tab chính gọn kiểu Pill */}
-      <div style={{ marginBottom: 20 }}>
+      <div style={{ marginBottom: 20, maxWidth: '100%' }}>
         <Segmented
           size="large"
+          style={{ maxWidth: '100%' }}
           value={activeMainTab}
           onChange={(val) => setActiveMainTab(val as 'TAI_CHINH' | 'VAN_HANH')}
           options={[
             {
               value: 'TAI_CHINH',
               label: (
-                <span style={{ fontWeight: 600, padding: '0 6px' }}>
-                  <DollarOutlined style={{ marginRight: 6 }} />
+                <span style={{ fontWeight: 600 }}>
+                  <DollarOutlined style={{ marginRight: 5 }} />
                   Tài chính
                 </span>
               ),
@@ -2052,9 +2053,9 @@ export const AdminFinancialDashboard: React.FC<{
             {
               value: 'VAN_HANH',
               label: (
-                <span style={{ fontWeight: 600, padding: '0 6px' }}>
-                  <HomeOutlined style={{ marginRight: 6 }} />
-                  Vận hành & Phòng trọ ({kpi.occupiedRooms}/{kpi.totalRooms})
+                <span style={{ fontWeight: 600 }}>
+                  <HomeOutlined style={{ marginRight: 5 }} />
+                  Vận hành &amp; Phòng trọ ({kpi.occupiedRooms}/{kpi.totalRooms})
                 </span>
               ),
             },

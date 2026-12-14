@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layout,
   Menu,
@@ -17,6 +17,8 @@ import {
   Alert,
   Tabs,
   Form,
+  Drawer,
+  Grid,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -58,8 +60,28 @@ interface MainLayoutProps {
 }
 
 export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
+  const screens = Grid.useBreakpoint();
   const [collapsed, setCollapsed] = useState(false);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (screens.md === true) {
+      setIsMobile(false);
+      setMobileDrawerOpen(false);
+    } else if (screens.md === false) {
+      setIsMobile(true);
+    }
+  }, [screens.md]);
   const [selectedNotif, setSelectedNotif] = useState<ThongBaoItem | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -580,7 +602,30 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     </div>
   );
 
-  const siderWidth = collapsed ? 80 : 250;
+  const siderWidth = isMobile ? 0 : (collapsed ? 80 : 250);
+  const sidebarIsCompact = !isMobile && collapsed;
+
+  const renderSearchInput = (fullWidth = false) => (
+    <Input
+      prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+      placeholder="Tìm nhanh mã phòng, tên khách, số hóa đơn..."
+      value={searchQuery}
+      onChange={(e) => {
+        setSearchQuery(e.target.value);
+        setSearchOpen(true);
+      }}
+      onFocus={() => {
+        if (searchQuery.trim()) setSearchOpen(true);
+      }}
+      style={{
+        width: fullWidth ? '100%' : 320,
+        borderRadius: 20,
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+      }}
+      allowClear
+    />
+  );
 
   const handleSwitchRole = async (targetRole: VaiTro) => {
     const res = await quickLoginAsRole(targetRole);
@@ -697,97 +742,123 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       : []),
   ];
 
-  return (
-    <Layout style={{ minHeight: '100vh', background: '#f1f5f9' }}>
-      {/* ==================== SIDEBAR CỐ ĐỊNH (FIXED LEFT) ==================== */}
-      <Sider
-        collapsible
-        collapsed={collapsed}
-        trigger={null}
-        theme="light"
-        width={250}
-        collapsedWidth={80}
+  const renderSidebarContent = () => (
+    <>
+      {/* Brand Logo Header */}
+      <div
         style={{
-          overflow: 'auto',
-          height: '100vh',
-          position: 'fixed',
-          left: 0,
-          top: 0,
-          bottom: 0,
-          zIndex: 1001,
-          borderRight: '1px solid #e2e8f0',
-          boxShadow: '2px 0 8px 0 rgba(15, 23, 42, 0.04)',
-          background: '#ffffff',
-          transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+          height: 64,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: sidebarIsCompact ? 'center' : 'flex-start',
+          padding: sidebarIsCompact ? '0' : '0 20px',
+          borderBottom: '1px solid #f1f5f9',
+          cursor: 'pointer',
+          background: 'linear-gradient(to right, #ffffff, #f8fafc)',
+        }}
+        onClick={() => {
+          navigate('/');
+          if (isMobile) setMobileDrawerOpen(false);
         }}
       >
-        {/* Brand Logo Header */}
         <div
           style={{
-            height: 64,
+            width: 38,
+            height: 38,
+            borderRadius: 10,
+            background: 'linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: collapsed ? 'center' : 'flex-start',
-            padding: collapsed ? '0' : '0 20px',
-            borderBottom: '1px solid #f1f5f9',
-            cursor: 'pointer',
-            background: 'linear-gradient(to right, #ffffff, #f8fafc)',
+            justifyContent: 'center',
+            color: '#fff',
+            fontSize: 20,
+            fontWeight: 700,
+            boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
+            flexShrink: 0,
           }}
-          onClick={() => navigate('/')}
         >
-          <div
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: 10,
-              background: 'linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#fff',
-              fontSize: 20,
-              fontWeight: 700,
-              boxShadow: '0 4px 6px -1px rgba(37, 99, 235, 0.2)',
-              flexShrink: 0,
-            }}
-          >
-            🏠
-          </div>
-
-          {!collapsed && (
-            <div style={{ marginLeft: 12, lineHeight: 1.2 }}>
-              <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a', letterSpacing: '-0.3px' }}>
-                PHÒNG TRỌ XANH
-              </div>
-              <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>
-                Hệ Thống Quản Lý Trọ
-              </div>
-            </div>
-          )}
+          🏠
         </div>
 
-        {/* Menu Items */}
-        <Menu
-          mode="inline"
-          selectedKeys={[location.pathname]}
-          items={menuItems}
-          onClick={({ key }) => navigate(key)}
+        {!sidebarIsCompact && (
+          <div style={{ marginLeft: 12, lineHeight: 1.2 }}>
+            <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a', letterSpacing: '-0.3px' }}>
+              PHÒNG TRỌ XANH
+            </div>
+            <div style={{ fontSize: 11, color: '#64748b', fontWeight: 500 }}>
+              Hệ Thống Quản Lý Trọ
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Menu Items */}
+      <Menu
+        mode="inline"
+        selectedKeys={[location.pathname]}
+        items={menuItems}
+        onClick={({ key }) => {
+          navigate(key);
+          if (isMobile) setMobileDrawerOpen(false);
+        }}
+        style={{
+          borderRight: 0,
+          marginTop: 12,
+          padding: '0 8px',
+          fontSize: 14,
+          fontWeight: 500,
+        }}
+      />
+    </>
+  );
+
+  return (
+    <Layout style={{ minHeight: '100vh', background: '#f1f5f9', maxWidth: '100vw', overflowX: 'hidden' }}>
+      {/* ==================== SIDEBAR DESKTOP HOẶC DRAWER MOBILE ==================== */}
+      {!isMobile ? (
+        <Sider
+          collapsible
+          collapsed={collapsed}
+          trigger={null}
+          theme="light"
+          width={250}
+          collapsedWidth={80}
           style={{
-            borderRight: 0,
-            marginTop: 12,
-            padding: '0 8px',
-            fontSize: 14,
-            fontWeight: 500,
+            overflow: 'auto',
+            height: '100vh',
+            position: 'fixed',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            zIndex: 1001,
+            borderRight: '1px solid #e2e8f0',
+            boxShadow: '2px 0 8px 0 rgba(15, 23, 42, 0.04)',
+            background: '#ffffff',
+            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
           }}
-        />
-      </Sider>
+        >
+          {renderSidebarContent()}
+        </Sider>
+      ) : (
+        <Drawer
+          placement="left"
+          open={mobileDrawerOpen}
+          onClose={() => setMobileDrawerOpen(false)}
+          width={260}
+          closable={false}
+          styles={{ body: { padding: 0, background: '#ffffff' } }}
+          zIndex={1002}
+        >
+          {renderSidebarContent()}
+        </Drawer>
+      )}
 
       {/* ==================== KHU VỰC CHÍNH BÊN PHẢI ==================== */}
-      <Layout style={{ marginLeft: siderWidth, transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)' }}>
+      <Layout style={{ marginLeft: siderWidth, minWidth: 0, transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)' }}>
         {/* ==================== HEADER CỐ ĐỊNH (FIXED TOP) ==================== */}
         <Header
           style={{
-            padding: '0 24px',
+            padding: isMobile ? '0 12px' : '0 24px',
             background: '#ffffff',
             position: 'fixed',
             top: 0,
@@ -803,46 +874,53 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
           }}
         >
-          {/* Nút thu gọn Sidebar + Thanh tìm kiếm nhanh */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          {/* Nút thu gọn Sidebar / Mở Drawer Mobile + Thanh tìm kiếm nhanh */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
             <Button
               type="text"
-              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={() => setCollapsed(!collapsed)}
+              icon={isMobile || collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => (isMobile ? setMobileDrawerOpen((v) => !v) : setCollapsed(!collapsed))}
+              aria-label={isMobile ? 'Mở menu điều hướng' : 'Thu gọn thanh bên'}
               style={{ fontSize: 16, width: 36, height: 36, color: '#475569' }}
             />
 
-            <Popover
-              content={renderSearchPopoverContent()}
-              trigger="click"
-              placement="bottomLeft"
-              open={searchOpen && searchQuery.trim().length > 0}
-              onOpenChange={(visible) => setSearchOpen(visible)}
-            >
-              <Input
-                prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-                placeholder="Tìm nhanh mã phòng, tên khách, số hóa đơn..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-                onFocus={() => {
-                  if (searchQuery.trim()) setSearchOpen(true);
-                }}
-                style={{
-                  width: 320,
-                  borderRadius: 20,
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                }}
-                allowClear
-              />
-            </Popover>
+            {isMobile ? (
+              <Popover
+                content={
+                  <div style={{ width: 'min(340px, 86vw)' }}>
+                    {renderSearchInput(true)}
+                    {searchQuery.trim().length > 0 && (
+                      <div style={{ marginTop: 10 }}>{renderSearchPopoverContent()}</div>
+                    )}
+                  </div>
+                }
+                trigger="click"
+                placement="bottomLeft"
+                open={searchOpen}
+                onOpenChange={(visible) => setSearchOpen(visible)}
+              >
+                <Button
+                  type="text"
+                  shape="circle"
+                  icon={<SearchOutlined style={{ fontSize: 17, color: '#475569' }} />}
+                  aria-label="Tìm kiếm nhanh"
+                />
+              </Popover>
+            ) : (
+              <Popover
+                content={renderSearchPopoverContent()}
+                trigger="click"
+                placement="bottomLeft"
+                open={searchOpen && searchQuery.trim().length > 0}
+                onOpenChange={(visible) => setSearchOpen(visible)}
+              >
+                {renderSearchInput(false)}
+              </Popover>
+            )}
           </div>
 
           {/* Cụm công cụ bên phải Header (Role switcher, Notification, Profile) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 16 }}>
             {/* Quick Demo Role Switcher */}
             <Dropdown
               menu={{
@@ -874,6 +952,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               <Button
                 type="dashed"
                 icon={<SwapOutlined style={{ color: '#2563eb' }} />}
+                aria-label="Chuyển vai trò thử nghiệm"
                 style={{
                   borderRadius: 20,
                   borderColor: '#93c5fd',
@@ -881,9 +960,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   background: '#eff6ff',
                   fontWeight: 600,
                   fontSize: 13,
+                  padding: isMobile ? '0 10px' : undefined,
                 }}
               >
-                Chuyển vai trò thử nghiệm
+                {!isMobile && 'Chuyển vai trò thử nghiệm'}
               </Button>
             </Dropdown>
 
@@ -942,8 +1022,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: '4px 10px',
+                  gap: isMobile ? 0 : 10,
+                  padding: isMobile ? '3px' : '4px 10px',
                   borderRadius: 24,
                   cursor: 'pointer',
                   border: '1px solid #e2e8f0',
@@ -958,14 +1038,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   }}
                   icon={<UserOutlined />}
                 />
-                <div style={{ lineHeight: 1.2, textAlign: 'left' }}>
-                  <div style={{ fontWeight: 600, fontSize: 13, color: '#1e293b' }}>
-                    {user?.hoTen}
+                {!isMobile && (
+                  <div style={{ lineHeight: 1.2, textAlign: 'left' }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: '#1e293b' }}>
+                      {user?.hoTen}
+                    </div>
+                    <div style={{ fontSize: 11 }}>
+                      {getRoleBadge(role)}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11 }}>
-                    {getRoleBadge(role)}
-                  </div>
-                </div>
+                )}
               </div>
             </Dropdown>
           </div>
@@ -975,9 +1057,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         <Content
           style={{
             marginTop: 64, // Cách Header cố định 64px
-            padding: 24,
+            padding: isMobile ? 12 : 24,
             minHeight: 'calc(100vh - 64px)',
             background: '#f8fafc',
+            minWidth: 0,
           }}
         >
           {backendError && (

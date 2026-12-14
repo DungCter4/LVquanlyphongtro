@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   padding: 0;
@@ -9,4 +15,23 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: #f8fafc;
+}
+
+.ant-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ant-segmented {
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .ant-segmented {
+    overflow-x: auto;
+  }
+  .ant-segmented .ant-segmented-item-label {
+    padding: 0 8px;
+    font-size: 12px;
+  }
 }

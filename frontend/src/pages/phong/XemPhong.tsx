@@ -17,6 +17,7 @@ import {
   InputNumber,
   DatePicker,
   message,
+  Grid,
 } from 'antd';
 import {
   SearchOutlined,
@@ -59,6 +60,8 @@ export const XemPhong: React.FC = () => {
   const [bookingRoom, setBookingRoom] = useState<PhongItem | null>(null);
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingForm] = Form.useForm();
+  const screens = Grid.useBreakpoint();
+  const isCompactMobile = screens.sm === false;
 
   const handleOpenBooking = (room: PhongItem) => {
     bookingForm.resetFields();
@@ -664,7 +667,7 @@ export const XemPhong: React.FC = () => {
 
   // Nếu chưa đăng nhập -> giao diện công khai gọn đẹp với thanh điều hướng cố định trên đầu
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc' }}>
+    <div style={{ minHeight: '100vh', background: '#f8fafc', maxWidth: '100vw', overflowX: 'hidden' }}>
       <header
         style={{
           position: 'fixed',
@@ -676,44 +679,51 @@ export const XemPhong: React.FC = () => {
           backdropFilter: 'blur(8px)',
           borderBottom: '1px solid #e2e8f0',
           zIndex: 1000,
-          padding: '0 24px',
+          padding: isCompactMobile ? '0 12px' : '0 24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 8,
         }}
       >
         <div
-          style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}
+          style={{ display: 'flex', alignItems: 'center', gap: isCompactMobile ? 8 : 12, cursor: 'pointer', minWidth: 0 }}
           onClick={() => navigate('/xem-phong')}
         >
           <div
             style={{
-              width: 38,
-              height: 38,
+              width: isCompactMobile ? 34 : 38,
+              height: isCompactMobile ? 34 : 38,
               borderRadius: 10,
               background: 'linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               color: '#fff',
-              fontSize: 20,
+              fontSize: isCompactMobile ? 18 : 20,
+              flexShrink: 0,
             }}
           >
             🏠
           </div>
-          <div style={{ lineHeight: 1.2 }}>
-            <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a' }}>PHÒNG TRỌ XANH</div>
-            <div style={{ fontSize: 11, color: '#64748b' }}>Xem phòng trực tuyến</div>
+          <div style={{ lineHeight: 1.2, minWidth: 0 }}>
+            <div style={{ fontWeight: 800, fontSize: isCompactMobile ? 13.5 : 15, color: '#0f172a', whiteSpace: 'nowrap' }}>
+              PHÒNG TRỌ XANH
+            </div>
+            <div style={{ fontSize: 11, color: '#64748b', whiteSpace: 'nowrap' }}>
+              Xem phòng trực tuyến
+            </div>
           </div>
         </div>
 
-        <Space>
+        <Space size={isCompactMobile ? 6 : 8} style={{ flexShrink: 0 }}>
           <Button
             icon={<ArrowLeftOutlined />}
+            aria-label="Quay lại"
             onClick={() => navigate('/login')}
             style={{ borderRadius: 10 }}
           >
-            Quay lại
+            {!isCompactMobile && 'Quay lại'}
           </Button>
           <Button
             type="primary"
@@ -726,7 +736,7 @@ export const XemPhong: React.FC = () => {
         </Space>
       </header>
 
-      <main style={{ padding: '88px 24px 40px 24px' }}>{pageBody}</main>
+      <main style={{ padding: isCompactMobile ? '78px 12px 28px 12px' : '88px 24px 40px 24px' }}>{pageBody}</main>
     </div>
   );
 };
