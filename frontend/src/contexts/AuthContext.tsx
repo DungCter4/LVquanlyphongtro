@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState } from 'react';
 import { VaiTro } from '../types';
 import { UserAccount } from '../api/mockData';
-import { authApi } from '../api/services';
+import { authApi, BackendLoginResponse } from '../api/services';
 import {
   extractApiErrorMessage,
   TOKEN_STORAGE_KEY,
@@ -20,6 +20,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   login: (email: string, matKhau: string) => Promise<AuthActionResult>;
   quickLoginAsRole: (targetRole: VaiTro) => Promise<AuthActionResult>;
+  updateCurrentUser: (res: BackendLoginResponse) => void;
   logout: () => void;
 }
 
@@ -32,15 +33,37 @@ const DEMO_ACCOUNTS_BY_ROLE: Record<VaiTro, { email: string; matKhau: string }> 
   [VaiTro.NGUOI_THUE]: { email: 'thuea@gmail.com', matKhau: '123456' },
 };
 
+function isJwtExpired(token: string): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now();
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
+    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!savedToken || isJwtExpired(savedToken)) {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem(USER_STORAGE_KEY);
+      return null;
+    }
+    return savedToken;
   });
 
   const [user, setUser] = useState<UserAccount | null>(() => {
     const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
     const savedUser = localStorage.getItem(USER_STORAGE_KEY);
-    if (savedToken && savedUser) {
+    if (savedToken && savedUser && !isJwtExpired(savedToken)) {
       try {
         return JSON.parse(savedUser);
       } catch {
@@ -74,6 +97,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return login(cred.email, cred.matKhau);
   };
 
+  const updateCurrentUser = (res: BackendLoginResponse) => {
+    const userAccount = authApi.toUserAccount(res);
+    localStorage.setItem(TOKEN_STORAGE_KEY, res.token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(userAccount));
+    setToken(res.token);
+    setUser(userAccount);
+  };
+
   const logout = () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(USER_STORAGE_KEY);
@@ -90,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user && !!token,
         login,
         quickLoginAsRole,
+        updateCurrentUser,
         logout,
       }}
     >

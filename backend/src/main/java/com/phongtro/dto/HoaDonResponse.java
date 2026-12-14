@@ -38,6 +38,7 @@ public class HoaDonResponse {
     private LocalDate hanThanhToan;
     private LocalDateTime ngayTao;
     private String ghiChu;
+    private long soPhieuChoDuyet;
     private List<ChiTietHoaDonDTO> chiTiet;
     private List<ThanhToanResponse> lichSuThanhToan;
 }

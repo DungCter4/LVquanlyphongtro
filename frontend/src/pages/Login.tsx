@@ -1,5 +1,19 @@
 import React, { useState } from 'react';
-import { Card, Form, Input, Button, Typography, Space, Divider, Alert, Row, Col } from 'antd';
+import {
+  Card,
+  Form,
+  Input,
+  Button,
+  Typography,
+  Divider,
+  Alert,
+  Row,
+  Col,
+  Modal,
+  Steps,
+  Space,
+  message,
+} from 'antd';
 import {
   UserOutlined,
   LockOutlined,
@@ -9,18 +23,79 @@ import {
   SolutionOutlined,
   HomeOutlined,
   ArrowRightOutlined,
+  MailOutlined,
+  SafetyOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { authApi } from '../api/services';
+import { extractApiErrorMessage } from '../api/axiosClient';
 import { VaiTro } from '../types';
 
 const { Title, Text, Paragraph } = Typography;
 
 export const Login: React.FC = () => {
+  const [loginForm] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const { login, quickLoginAsRole } = useAuth();
   const navigate = useNavigate();
+
+  // Modal Quên mật khẩu qua OTP Gmail (2 bước)
+  const [forgotModalOpen, setForgotModalOpen] = useState(false);
+  const [forgotStep, setForgotStep] = useState<0 | 1>(0);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [forgotError, setForgotError] = useState('');
+  const [forgotFormStep1] = Form.useForm();
+  const [forgotFormStep2] = Form.useForm();
+
+  const openForgotModal = () => {
+    const currentEmail = String(loginForm.getFieldValue('email') || '').trim();
+    setForgotStep(0);
+    setForgotError('');
+    setForgotEmail(currentEmail);
+    forgotFormStep1.setFieldsValue({ email: currentEmail });
+    forgotFormStep2.resetFields();
+    setForgotModalOpen(true);
+  };
+
+  const handleSendOtp = async (emailVal: string) => {
+    const trimmed = emailVal.trim();
+    if (!trimmed) return;
+    try {
+      setOtpSending(true);
+      setForgotError('');
+      const res = await authApi.forgotPassword(trimmed);
+      setForgotEmail(trimmed);
+      setForgotStep(1);
+      message.success(res.message || 'Đã gửi mã OTP 6 số về Gmail của bạn!');
+    } catch (err) {
+      setForgotError(extractApiErrorMessage(err, 'Không thể gửi mã OTP tới email này!'));
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleResetPasswordWithOtp = async (values: { otp: string; matKhauMoi: string }) => {
+    try {
+      setResetSubmitting(true);
+      setForgotError('');
+      const res = await authApi.resetPassword({
+        email: forgotEmail,
+        otp: values.otp.trim(),
+        matKhauMoi: values.matKhauMoi,
+      });
+      message.success(res.message || 'Đặt lại mật khẩu thành công!');
+      setForgotModalOpen(false);
+      loginForm.setFieldsValue({ email: forgotEmail, matKhau: '' });
+    } catch (err) {
+      setForgotError(extractApiErrorMessage(err, 'Mã OTP không chính xác hoặc đã hết hạn!'));
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
 
   const onFinish = async (values: { email: string; matKhau: string }) => {
     try {
@@ -168,7 +243,12 @@ export const Login: React.FC = () => {
               <Alert message={errorMessage} type="error" showIcon style={{ marginBottom: 20 }} />
             )}
 
-            <Form layout="vertical" onFinish={onFinish} initialValues={{ email: 'quanly@phongtro.com', matKhau: '123456' }}>
+            <Form
+              form={loginForm}
+              layout="vertical"
+              onFinish={onFinish}
+              initialValues={{ email: 'quanly@phongtro.com', matKhau: '123456' }}
+            >
               <Form.Item
                 label="Email / Tên đăng nhập"
                 name="email"
@@ -181,9 +261,16 @@ export const Login: React.FC = () => {
                 label="Mật khẩu"
                 name="matKhau"
                 rules={[{ required: true, message: 'Vui lòng nhập mật khẩu!' }]}
+                style={{ marginBottom: 6 }}
               >
                 <Input.Password size="large" prefix={<LockOutlined />} placeholder="Nhập mật khẩu" />
               </Form.Item>
+
+              <div style={{ textAlign: 'right', marginBottom: 14 }}>
+                <Button type="link" size="small" onClick={openForgotModal} style={{ padding: 0, fontWeight: 600 }}>
+                  Quên mật khẩu? (Nhận mã OTP qua Gmail)
+                </Button>
+              </div>
 
               <Button type="primary" htmlType="submit" size="large" block loading={loading} style={{ height: 44, fontWeight: 600 }}>
                 Đăng nhập hệ thống
@@ -245,6 +332,174 @@ export const Login: React.FC = () => {
           </Col>
         </Row>
       </Card>
+
+      {/* Modal Quên mật khẩu qua OTP Gmail (2 bước) */}
+      <Modal
+        open={forgotModalOpen}
+        onCancel={() => setForgotModalOpen(false)}
+        footer={null}
+        width={480}
+        destroyOnClose
+        title={
+          <Space size={8}>
+            <SafetyOutlined style={{ color: '#2563eb' }} />
+            <span>Khôi Phục Mật Khẩu Qua Gmail OTP</span>
+          </Space>
+        }
+      >
+        <Steps
+          current={forgotStep}
+          size="small"
+          style={{ marginBottom: 20, marginTop: 8 }}
+          items={[
+            { title: 'Nhập Email nhận OTP' },
+            { title: 'Xác thực OTP & Đặt mật khẩu' },
+          ]}
+        />
+
+        {forgotError && (
+          <Alert message={forgotError} type="error" showIcon style={{ marginBottom: 14 }} />
+        )}
+
+        {forgotStep === 0 ? (
+          <Form
+            form={forgotFormStep1}
+            layout="vertical"
+            onFinish={(vals) => handleSendOtp(vals.email)}
+          >
+            <Form.Item
+              label="Email tài khoản cần khôi phục"
+              name="email"
+              rules={[
+                { required: true, message: 'Vui lòng nhập email!' },
+                { type: 'email', message: 'Email không đúng định dạng!' },
+              ]}
+            >
+              <Input size="large" prefix={<MailOutlined />} placeholder="VD: dungcter999@gmail.com" />
+            </Form.Item>
+
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="Hệ thống sẽ gửi mã OTP gồm 6 chữ số (có hiệu lực 10 phút) về hộp thư Gmail đã đăng ký."
+            />
+
+            <div style={{ textAlign: 'right' }}>
+              <Space>
+                <Button onClick={() => setForgotModalOpen(false)}>Đóng</Button>
+                <Button type="primary" htmlType="submit" loading={otpSending} icon={<MailOutlined />}>
+                  Gửi mã OTP về Gmail
+                </Button>
+              </Space>
+            </div>
+          </Form>
+        ) : (
+          <Form
+            form={forgotFormStep2}
+            layout="vertical"
+            onFinish={handleResetPasswordWithOtp}
+          >
+            <div
+              style={{
+                background: '#f0fdf4',
+                border: '1px solid #bbf7d0',
+                borderRadius: 8,
+                padding: '10px 12px',
+                marginBottom: 14,
+                fontSize: 13,
+                color: '#166534',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <span>
+                Đã gửi OTP tới: <strong>{forgotEmail}</strong>
+              </span>
+              <Space size={8}>
+                <Button
+                  type="link"
+                  size="small"
+                  loading={otpSending}
+                  onClick={() => handleSendOtp(forgotEmail)}
+                  style={{ padding: 0 }}
+                >
+                  Gửi lại mã
+                </Button>
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={() => {
+                    setForgotStep(0);
+                    setForgotError('');
+                  }}
+                  style={{ padding: 0 }}
+                >
+                  Đổi email
+                </Button>
+              </Space>
+            </div>
+
+            <Form.Item
+              label="Mã OTP (6 chữ số trong Gmail)"
+              name="otp"
+              rules={[
+                { required: true, message: 'Vui lòng nhập mã OTP!' },
+                { pattern: /^\d{6}$/, message: 'Mã OTP phải gồm đúng 6 chữ số!' },
+              ]}
+            >
+              <Input
+                size="large"
+                maxLength={6}
+                placeholder="VD: 123456"
+                style={{ letterSpacing: 4, fontWeight: 700 }}
+              />
+            </Form.Item>
+
+            <Form.Item
+              label="Mật khẩu mới"
+              name="matKhauMoi"
+              rules={[
+                { required: true, message: 'Vui lòng nhập mật khẩu mới!' },
+                { min: 6, message: 'Mật khẩu mới phải từ 6 ký tự trở lên!' },
+              ]}
+            >
+              <Input.Password size="large" prefix={<LockOutlined />} placeholder="Ít nhất 6 ký tự" />
+            </Form.Item>
+
+            <Form.Item
+              label="Xác nhận mật khẩu mới"
+              name="confirmPassword"
+              dependencies={['matKhauMoi']}
+              rules={[
+                { required: true, message: 'Vui lòng xác nhận mật khẩu mới!' },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || getFieldValue('matKhauMoi') === value) {
+                      return Promise.resolve();
+                    }
+                    return Promise.reject(new Error('Mật khẩu xác nhận không khớp!'));
+                  },
+                }),
+              ]}
+            >
+              <Input.Password size="large" prefix={<LockOutlined />} placeholder="Nhập lại mật khẩu mới" />
+            </Form.Item>
+
+            <div style={{ textAlign: 'right' }}>
+              <Space>
+                <Button onClick={() => setForgotModalOpen(false)}>Hủy</Button>
+                <Button type="primary" htmlType="submit" loading={resetSubmitting}>
+                  Xác nhận đặt lại mật khẩu
+                </Button>
+              </Space>
+            </div>
+          </Form>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -60,6 +60,7 @@ interface PhongDetailModalProps {
   canManagePhotos?: boolean;
   onManagePhotos?: (phong: PhongItem) => void;
   isPublicGuest?: boolean;
+  onBookRoom?: (phong: PhongItem) => void;
   hopDongList?: HopDongItem[];
   dichVuCatalog?: DichVuItem[];
   canManageServices?: boolean;
@@ -119,6 +120,7 @@ export const PhongDetailModal: React.FC<PhongDetailModalProps> = ({
   canManagePhotos = false,
   onManagePhotos,
   isPublicGuest = false,
+  onBookRoom,
   hopDongList = [],
   dichVuCatalog = [],
   canManageServices = false,
@@ -1268,14 +1270,27 @@ export const PhongDetailModal: React.FC<PhongDetailModalProps> = ({
                 {phong.diaChiKhu || '123 Nguyễn Văn Cừ, Quận 5, TP.HCM'}
               </div>
             </div>
-            <Button
-              type="primary"
-              icon={<PhoneOutlined />}
-              href="tel:0901234567"
-              style={{ background: '#059669', borderColor: '#059669', fontWeight: 600 }}
-            >
-              Hotline: 0901.234.567
-            </Button>
+            <Space wrap>
+              <Button
+                icon={<PhoneOutlined />}
+                href="tel:0901234567"
+                style={{ color: '#059669', borderColor: '#86efac', fontWeight: 600 }}
+              >
+                Hotline: 0901.234.567
+              </Button>
+              {onBookRoom &&
+                (phong.trangThai === TrangThaiPhong.TRONG ||
+                  phong.trangThai === TrangThaiPhong.CHO_THANH_LY) && (
+                  <Button
+                    type="primary"
+                    icon={<CalendarOutlined />}
+                    onClick={() => onBookRoom(phong)}
+                    style={{ fontWeight: 600 }}
+                  >
+                    Đặt lịch xem / Đăng ký thuê
+                  </Button>
+                )}
+            </Space>
           </div>
         </>
       )}

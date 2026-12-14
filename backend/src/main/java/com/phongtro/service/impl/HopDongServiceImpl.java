@@ -133,6 +133,13 @@ public class HopDongServiceImpl implements HopDongService {
             throw new BusinessException(String.format(
                     "Phòng %s hiện không trống (đang ở trạng thái: %s). Không thể tạo hợp đồng mới!",
                     phong.getMaPhong(), getTrangThaiPhongLabel(phong.getTrangThai())));
+        } else {
+            matchedBooking = dangKyThueRepository
+                    .findFirstByPhongIdAndTrangThai(phong.getId(), TrangThaiDangKy.DA_XAC_NHAN)
+                    .filter(b -> b.getNguoiThue() != null && b.getNguoiThue().getId().equals(nguoiDaiDien.getId()))
+                    .or(() -> dangKyThueRepository
+                            .findFirstByPhongIdAndTrangThai(phong.getId(), TrangThaiDangKy.CHO_XAC_NHAN)
+                            .filter(b -> b.getNguoiThue() != null && b.getNguoiThue().getId().equals(nguoiDaiDien.getId())));
         }
 
         // 5. Phòng vệ kép: Chặn tuyệt đối nếu phòng vẫn còn hợp đồng hiệu lực/chờ hiệu lực trong DB

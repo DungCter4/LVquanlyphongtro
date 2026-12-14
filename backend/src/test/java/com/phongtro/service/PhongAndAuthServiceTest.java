@@ -1,10 +1,13 @@
 package com.phongtro.service;
 
 import com.phongtro.dto.AddHinhAnhRequest;
+import com.phongtro.dto.ChangePasswordRequest;
+import com.phongtro.dto.ForgotPasswordResetRequest;
 import com.phongtro.dto.LoginRequest;
 import com.phongtro.dto.LoginResponse;
 import com.phongtro.dto.PhongRequest;
 import com.phongtro.dto.PhongResponse;
+import com.phongtro.dto.UpdateProfileRequest;
 import com.phongtro.entity.DichVu;
 import com.phongtro.entity.DichVuPhong;
 import com.phongtro.entity.HinhAnhPhong;
@@ -44,6 +47,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -62,6 +66,7 @@ class PhongAndAuthServiceTest {
 
     @Mock private NguoiDungRepository nguoiDungRepository;
     @Mock private NguoiThueRepository nguoiThueRepository;
+    @Mock private EmailService emailService;
 
     private PhongServiceImpl phongService;
     private AuthServiceImpl authService;
@@ -79,7 +84,7 @@ class PhongAndAuthServiceTest {
                 hinhAnhPhongRepository, taiSanPhongRepository, dichVuPhongRepository);
         authService = new AuthServiceImpl(
                 nguoiDungRepository, nguoiThueRepository, hopDongRepository,
-                hopDongNguoiThueRepository, passwordEncoder, jwtUtil);
+                hopDongNguoiThueRepository, passwordEncoder, jwtUtil, emailService);
     }
 
     @Test
@@ -295,5 +300,112 @@ class PhongAndAuthServiceTest {
         assertEquals(0, BigDecimal.valueOf(300000).compareTo(res.getDanhSachDichVu().get(2).getThanhTien()));
         // "Máy lạnh" đã có trong tai_san_phong nên "Máy lạnh Daikin" được khử trùng lặp, chỉ thêm "Wifi tốc độ cao"
         assertEquals(2, res.getDanhSachNoiThat().size());
+    }
+
+    @Test
+    @DisplayName("Cập nhật hồ sơ cá nhân -> Cập nhật NguoiDung và đồng bộ sang NguoiThue liên kết")
+    void updateProfile_UpdatesUserAndSyncedTenantProfile() {
+        NguoiDung user = NguoiDung.builder()
+                .id(4L).email("thuea@gmail.com").hoTen("Tên Cũ").soDienThoai("0900000000")
+                .vaiTro(VaiTro.NGUOI_THUE).trangThai(true).build();
+        NguoiThue nt = NguoiThue.builder()
+                .id(10L).hoTen("Tên Cũ").soDienThoai("0900000000").nguoiDung(user).build();
+
+        when(nguoiDungRepository.findByEmail("thuea@gmail.com")).thenReturn(Optional.of(user));
+        when(nguoiDungRepository.save(any(NguoiDung.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(nguoiThueRepository.findByNguoiDungId(4L)).thenReturn(Optional.of(nt));
+        when(hopDongRepository.findFirstByNguoiDaiDienIdAndTrangThaiIn(eq(10L), anyList())).thenReturn(Optional.empty());
+        when(hopDongNguoiThueRepository.findByNguoiThueId(10L)).thenReturn(Collections.emptyList());
+
+        LoginResponse res = authService.updateProfile(
+                "thuea@gmail.com",
+                UpdateProfileRequest.builder().hoTen("Lê Hoàng Nam Mới").soDienThoai("0987654321").build()
+        );
+
+        assertEquals("Lê Hoàng Nam Mới", res.getHoTen());
+        assertEquals("0987654321", res.getSoDienThoai());
+        assertEquals("Lê Hoàng Nam Mới", nt.getHoTen());
+        assertEquals("0987654321", nt.getSoDienThoai());
+        verify(nguoiThueRepository).save(nt);
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu: CHẶN sai mật khẩu cũ; Đổi thành công mã hóa BCrypt mới")
+    void changePassword_ValidatesOldPasswordAndEncodesNew() {
+        NguoiDung user = NguoiDung.builder()
+                .id(2L).email("quanly@phongtro.com").hoTen("Quản lý")
+                .matKhau(passwordEncoder.encode("123456")).vaiTro(VaiTro.QUAN_LY).trangThai(true).build();
+        when(nguoiDungRepository.findByEmail("quanly@phongtro.com")).thenReturn(Optional.of(user));
+
+        BusinessException badOld = assertThrows(
+                BusinessException.class,
+                () -> authService.changePassword("quanly@phongtro.com",
+                        ChangePasswordRequest.builder().matKhauCu("sairoi").matKhauMoi("moi123456").build())
+        );
+        assertTrue(badOld.getMessage().contains("Mật khẩu hiện tại không chính xác"));
+
+        authService.changePassword("quanly@phongtro.com",
+                ChangePasswordRequest.builder().matKhauCu("123456").matKhauMoi("moi123456").build());
+        assertTrue(passwordEncoder.matches("moi123456", user.getMatKhau()));
+        verify(nguoiDungRepository).save(user);
+    }
+
+    @Test
+    @DisplayName("Quên mật khẩu OTP Gmail: Gửi OTP 6 số, chặn OTP sai, đổi thành công khi đúng OTP và không dùng lại được")
+    void forgotPasswordOtp_SendsEmailVerifiesAndSingleUse() {
+        NguoiDung user = NguoiDung.builder()
+                .id(5L).email("dungcter999@gmail.com").hoTen("Nguyễn Quang Dũng")
+                .matKhau(passwordEncoder.encode("oldpass")).vaiTro(VaiTro.QUAN_LY).trangThai(true).build();
+
+        when(nguoiDungRepository.findByEmail("dungcter999@gmail.com")).thenReturn(Optional.of(user));
+
+        org.mockito.ArgumentCaptor<String> htmlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        String msg = authService.sendForgotPasswordOtp("dungcter999@gmail.com");
+        assertTrue(msg.contains("OTP"));
+        verify(emailService).sendHtmlEmailAsync(eq(List.of("dungcter999@gmail.com")), anyString(), htmlCaptor.capture());
+
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d{6})").matcher(
+                htmlCaptor.getValue().replaceAll("<[^>]+>", " "));
+        String extractedOtp = null;
+        while (matcher.find()) {
+            extractedOtp = matcher.group(1);
+        }
+        assertNotNull(extractedOtp);
+
+        // Nhập sai OTP -> Chặn
+        BusinessException wrongOtp = assertThrows(
+                BusinessException.class,
+                () -> authService.resetPasswordWithOtp(
+                        ForgotPasswordResetRequest.builder()
+                                .email("dungcter999@gmail.com").otp("000000").matKhauMoi("newpass99").build())
+        );
+        assertTrue(wrongOtp.getMessage().contains("OTP không chính xác"));
+
+        // Nhập đúng OTP -> Đổi mật khẩu thành công
+        authService.resetPasswordWithOtp(
+                ForgotPasswordResetRequest.builder()
+                        .email("dungcter999@gmail.com").otp(extractedOtp).matKhauMoi("newpass99").build());
+        assertTrue(passwordEncoder.matches("newpass99", user.getMatKhau()));
+
+        // Thử dùng lại OTP cũ -> Chặn
+        final String usedOtp = extractedOtp;
+        BusinessException reuse = assertThrows(
+                BusinessException.class,
+                () -> authService.resetPasswordWithOtp(
+                        ForgotPasswordResetRequest.builder()
+                                .email("dungcter999@gmail.com").otp(usedOtp).matKhauMoi("another99").build())
+        );
+        assertTrue(reuse.getMessage().contains("chưa yêu cầu mã OTP hoặc mã đã được sử dụng"));
+    }
+
+    @Test
+    @DisplayName("Quên mật khẩu với email chưa đăng ký -> Báo lỗi NOT_FOUND")
+    void forgotPasswordOtp_UnknownEmail_ThrowsBusinessException() {
+        when(nguoiDungRepository.findByEmail("khongtontai@gmail.com")).thenReturn(Optional.empty());
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> authService.sendForgotPasswordOtp("khongtontai@gmail.com")
+        );
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
     }
 }

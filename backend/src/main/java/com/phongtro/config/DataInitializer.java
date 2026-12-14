@@ -4,6 +4,7 @@ import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
+import com.phongtro.enums.TrangThaiThanhToan;
 import com.phongtro.enums.VaiTro;
 import com.phongtro.repository.*;
 import com.phongtro.service.HoaDonService;
@@ -55,6 +56,7 @@ public class DataInitializer implements CommandLineRunner {
         ensureDemoUsers();
         migrateLegacy2024DatesToCurrentTimeline();
         migrateLegacyPerUseServices();
+        backfillPaymentStatuses();
         ensureRoomPhotosAndInterior();
         hopDongService.syncContractStatuses();
         hoaDonService.syncOverdueInvoices();
@@ -365,6 +367,29 @@ public class DataInitializer implements CommandLineRunner {
         }
         if (migratedParking > 0) {
             log.info("[DataInitializer] Đã chuẩn hóa {} dịch vụ Giữ xe sang đơn vị 'Theo Số Lượng'.", migratedParking);
+        }
+    }
+
+    private void backfillPaymentStatuses() {
+        List<ThanhToan> payments = thanhToanRepository.findAll();
+        int updated = 0;
+        for (ThanhToan tt : payments) {
+            boolean dirty = false;
+            if (tt.getTrangThai() == null) {
+                tt.setTrangThai(TrangThaiThanhToan.THANH_CONG);
+                dirty = true;
+            }
+            if (tt.getKenhThanhToan() == null || tt.getKenhThanhToan().isBlank()) {
+                tt.setKenhThanhToan("TRUC_TIEP");
+                dirty = true;
+            }
+            if (dirty) {
+                thanhToanRepository.save(tt);
+                updated++;
+            }
+        }
+        if (updated > 0) {
+            log.info("[DataInitializer] Đã chuẩn hóa trạng thái/kênh cho {} bản ghi thanh toán cũ.", updated);
         }
     }
 }

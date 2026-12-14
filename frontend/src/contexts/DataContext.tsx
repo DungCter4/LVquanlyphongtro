@@ -197,29 +197,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         thongBaoApi.getMyNotifications(),
       ]);
 
-      // Kiểm tra nếu bị lỗi kết nối hoặc 401 hết hạn JWT
-      const results = [
-        khuRes,
-        phongRes,
-        hopDongRes,
-        hoaDonRes,
-        chiSoRes,
-        dichVuRes,
-        suaChuaRes,
-        statsRes,
-        nguoiThueRes,
-        thongBaoRes,
-      ];
-      const rejected = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
+      // Kiểm tra nếu bị lỗi kết nối, 401 hết hạn JWT hoặc 403 Access Denied toàn bộ (token không hợp lệ)
+      const apiResults = isTenant
+        ? [
+            khuRes,
+            phongRes,
+            hopDongRes,
+            hoaDonRes,
+            chiSoRes,
+            dichVuRes,
+            suaChuaRes,
+            statsRes,
+            thongBaoRes,
+          ]
+        : [
+            khuRes,
+            phongRes,
+            hopDongRes,
+            hoaDonRes,
+            chiSoRes,
+            dichVuRes,
+            suaChuaRes,
+            statsRes,
+            nguoiThueRes,
+            thongBaoRes,
+          ];
+      const rejected = apiResults.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
 
       if (rejected) {
         if (axios.isAxiosError(rejected.reason) && rejected.reason.response?.status === 401) {
           logout();
           return;
         }
-        // Nếu tất cả đều fail (Backend chưa bật)
-        const allFailed = results.every((r) => r.status === 'rejected');
+        const allFailed = apiResults.every((r) => r.status === 'rejected');
         if (allFailed) {
+          const allForbidden = apiResults.every(
+            (r) =>
+              r.status === 'rejected' &&
+              axios.isAxiosError(r.reason) &&
+              r.reason.response?.status === 403
+          );
+          if (allForbidden) {
+            logout();
+            return;
+          }
           setBackendError(extractApiErrorMessage(rejected.reason));
           return;
         }
@@ -284,7 +305,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const getAvailableRoomsForContract = () => {
-    return phongList.filter((p) => p.trangThai === TrangThaiPhong.TRONG);
+    return phongList.filter(
+      (p) => p.trangThai === TrangThaiPhong.TRONG || p.trangThai === TrangThaiPhong.DA_DAT
+    );
   };
 
   // ==================== NGHIỆP VỤ HỢP ĐỒNG & ĐỒNG BỘ PHÒNG ====================

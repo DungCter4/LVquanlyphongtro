@@ -22,6 +22,8 @@ import {
   CheckCircleOutlined,
 } from '@ant-design/icons';
 import { HoaDonItem } from '../../api/mockData';
+import { hoaDonApi } from '../../api/services';
+import { extractApiErrorMessage } from '../../api/axiosClient';
 import { VaiTro } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
@@ -35,8 +37,10 @@ export const DanhSachCongNo: React.FC = () => {
   const [searchText, setSearchText] = useState('');
   const [filterDebtOnly, setFilterDebtOnly] = useState<boolean>(true);
 
-  // Modal gửi thông báo nhắc nợ
+  // Modal gửi thông báo nhắc nợ (gửi thật lên Chuông Web + Gmail)
   const [reminderModal, setReminderModal] = useState<HoaDonItem | null>(null);
+  const [reminderText, setReminderText] = useState('');
+  const [sendingReminder, setSendingReminder] = useState(false);
 
   if (role === VaiTro.NGUOI_THUE) {
     return (
@@ -69,11 +73,26 @@ export const DanhSachCongNo: React.FC = () => {
   const totalDebt = invoices.reduce((sum, inv) => sum + inv.conLai, 0);
   const debtRoomsCount = invoices.filter((inv) => inv.conLai > 0).length;
 
-  const handleSendReminder = (inv: HoaDonItem) => {
-    message.success(
-      `Đã gửi tin nhắn nhắc nợ tới ${inv.tenNguoiThue} (${inv.sdtNguoiThue}) thành công!`
+  const openReminderModal = (inv: HoaDonItem) => {
+    const amountFmt = new Intl.NumberFormat('vi-VN').format(inv.conLai);
+    const dueFmt = formatDateVN(inv.hanThanhToan);
+    setReminderText(
+      `Kính gửi ${inv.tenNguoiThue} (Phòng ${inv.maPhong}),\nHóa đơn kỳ tháng ${inv.thang}/${inv.nam} (${inv.maHoaDon}) hiện còn nợ ${amountFmt} đ.\nHạn thanh toán đến ngày ${dueFmt}. Xin quý khách thanh toán sớm qua cổng VNPay hoặc chuyển khoản VietQR trong mục Hóa đơn để đảm bảo dịch vụ không bị gián đoạn. Trân trọng!`
     );
-    setReminderModal(null);
+    setReminderModal(inv);
+  };
+
+  const handleSendReminder = async (inv: HoaDonItem) => {
+    try {
+      setSendingReminder(true);
+      const res = await hoaDonApi.nhacNo(inv.id, reminderText);
+      message.success(res.message || `Đã gửi nhắc nợ tới ${inv.tenNguoiThue}!`);
+      setReminderModal(null);
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể gửi thông báo nhắc nợ!'));
+    } finally {
+      setSendingReminder(false);
+    }
   };
 
   const columns = [
@@ -151,7 +170,7 @@ export const DanhSachCongNo: React.FC = () => {
             <Button
               size="small"
               icon={<BellOutlined />}
-              onClick={() => setReminderModal(record)}
+              onClick={() => openReminderModal(record)}
               style={{ color: '#d97706', borderColor: '#fcd34d' }}
             >
               Nhắc nợ
@@ -260,18 +279,19 @@ export const DanhSachCongNo: React.FC = () => {
           <Button
             key="send"
             type="primary"
+            loading={sendingReminder}
             icon={<BellOutlined />}
             onClick={() => reminderModal && handleSendReminder(reminderModal)}
             style={{ background: '#d97706', borderColor: '#d97706' }}
           >
-            Gửi nhắc nợ ngay
+            Gửi nhắc nợ (Chuông + Gmail)
           </Button>,
         ]}
       >
         {reminderModal && (
           <div style={{ lineHeight: 1.8 }}>
             <p><strong>Khách thuê:</strong> {reminderModal.tenNguoiThue} ({reminderModal.sdtNguoiThue})</p>
-            <p><strong>Kỳ hóa đơn:</strong> Tháng {reminderModal.thang}/{reminderModal.nam}</p>
+            <p><strong>Kỳ hóa đơn:</strong> Tháng {reminderModal.thang}/{reminderModal.nam} ({reminderModal.maHoaDon})</p>
             <p>
               <strong>Số tiền nợ:</strong>{' '}
               <span style={{ color: '#dc2626', fontWeight: 700, fontSize: 16 }}>
@@ -280,21 +300,16 @@ export const DanhSachCongNo: React.FC = () => {
             </p>
             <p><strong>Hạn thanh toán:</strong> {formatDateVN(reminderModal.hanThanhToan)}</p>
 
-            <div
-              style={{
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                padding: '12px 14px',
-                borderRadius: 8,
-                marginTop: 12,
-                fontSize: 13,
-                color: '#92400e',
-              }}
-            >
-              <strong>Nội dung tin nhắn mẫu gửi khách:</strong>
-              <div style={{ marginTop: 4 }}>
-                "Kính gửi {reminderModal.tenNguoiThue} (Phòng {reminderModal.maPhong}), tiền phòng và điện nước tháng {reminderModal.thang}/{reminderModal.nam} hiện còn nợ {new Intl.NumberFormat('vi-VN').format(reminderModal.conLai)}đ. Hạn thanh toán đến ngày {formatDateVN(reminderModal.hanThanhToan)}. Xin quý khách thanh toán sớm để đảm bảo dịch vụ không bị gián đoạn. Trân trọng!"
+            <div style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 600, marginBottom: 6, color: '#92400e', fontSize: 13 }}>
+                Nội dung nhắc nợ (gửi đồng thời lên Chuông Web &amp; Gmail khách thuê):
               </div>
+              <Input.TextArea
+                rows={4}
+                value={reminderText}
+                onChange={(e) => setReminderText(e.target.value)}
+                placeholder="Nhập lời nhắn nhắc đóng tiền..."
+              />
             </div>
           </div>
         )}

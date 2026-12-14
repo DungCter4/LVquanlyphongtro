@@ -12,6 +12,11 @@ import {
   Empty,
   Alert,
   Segmented,
+  Modal,
+  Form,
+  InputNumber,
+  DatePicker,
+  message,
 } from 'antd';
 import {
   SearchOutlined,
@@ -22,17 +27,22 @@ import {
   PhoneOutlined,
   CheckCircleOutlined,
   ArrowLeftOutlined,
+  CalendarOutlined,
+  UserOutlined,
+  MailOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { PhongItem, KhuNhaItem } from '../../api/mockData';
 import { publicApi } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
 import { TrangThaiPhong } from '../../types';
+import { getTodayVNISO } from '../../utils/formatDate';
 import { useAuth } from '../../contexts/AuthContext';
 import { PhongDetailModal } from '../../components/PhongDetailModal';
 
 export const XemPhong: React.FC = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const navigate = useNavigate();
 
   const [rooms, setRooms] = useState<PhongItem[]>([]);
@@ -46,6 +56,65 @@ export const XemPhong: React.FC = () => {
   const [filterPrice, setFilterPrice] = useState<string>('ALL');
 
   const [selectedRoom, setSelectedRoom] = useState<PhongItem | null>(null);
+  const [bookingRoom, setBookingRoom] = useState<PhongItem | null>(null);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingForm] = Form.useForm();
+
+  const handleOpenBooking = (room: PhongItem) => {
+    bookingForm.resetFields();
+    bookingForm.setFieldsValue({
+      hoTen: user?.hoTen || '',
+      soDienThoai: user?.soDienThoai || '',
+      email: user?.email || '',
+      ngayDuKienNhan: dayjs(getTodayVNISO()).add(1, 'day'),
+      soNguoiO: 1,
+    });
+    setBookingRoom(room);
+  };
+
+  const handleSubmitBooking = async (values: any) => {
+    if (!bookingRoom) return;
+    try {
+      setBookingSubmitting(true);
+      const created = await publicApi.submitBooking({
+        phongId: bookingRoom.id,
+        hoTen: values.hoTen,
+        soDienThoai: values.soDienThoai,
+        email: values.email,
+        cccd: values.cccd,
+        ngayDuKienNhan: values.ngayDuKienNhan ? values.ngayDuKienNhan.format('YYYY-MM-DD') : undefined,
+        soNguoiO: values.soNguoiO,
+        ghiChu: values.ghiChu,
+      });
+      const bookedMaPhong = bookingRoom.maPhong;
+      setBookingRoom(null);
+      bookingForm.resetFields();
+      Modal.success({
+        title: `Đã gửi đặt lịch xem phòng ${bookedMaPhong}!`,
+        content: (
+          <div style={{ lineHeight: 1.7 }}>
+            <div>• Khách hàng: <strong>{created.hoTen}</strong> ({created.soDienThoai})</div>
+            <div>• Phòng quan tâm: <strong>{created.maPhong}</strong></div>
+            <div>
+              • Ngày dự kiến xem / nhận phòng:{' '}
+              <strong>
+                {created.ngayDuKienNhan
+                  ? dayjs(created.ngayDuKienNhan).format('DD/MM/YYYY')
+                  : 'Linh hoạt'}
+              </strong>
+            </div>
+            <div style={{ marginTop: 6, color: '#059669' }}>
+              Chủ trọ / Ban quản lý đã nhận thông báo và sẽ liên hệ xác nhận trong thời gian sớm nhất.
+            </div>
+          </div>
+        ),
+      });
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể gửi yêu cầu đặt lịch. Vui lòng thử lại!'));
+    } finally {
+      setBookingSubmitting(false);
+    }
+  };
 
   const loadRooms = async () => {
     setLoading(true);
@@ -411,18 +480,44 @@ export const XemPhong: React.FC = () => {
                     )}
                   </div>
 
-                  <Button
-                    type={room.trangThai === TrangThaiPhong.TRONG ? 'primary' : 'default'}
-                    block
-                    icon={<EyeOutlined />}
-                    style={{ marginTop: 16, borderRadius: 10, fontWeight: 600, height: 38 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedRoom(room);
-                    }}
-                  >
-                    Xem ảnh &amp; Chi tiết nội thất
-                  </Button>
+                  {(room.trangThai === TrangThaiPhong.TRONG ||
+                    room.trangThai === TrangThaiPhong.CHO_THANH_LY) ? (
+                    <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+                      <Button
+                        icon={<EyeOutlined />}
+                        style={{ flex: 1, borderRadius: 10, fontWeight: 600, height: 38 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedRoom(room);
+                        }}
+                      >
+                        Chi tiết
+                      </Button>
+                      <Button
+                        type="primary"
+                        icon={<CalendarOutlined />}
+                        style={{ flex: 1.3, borderRadius: 10, fontWeight: 600, height: 38 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenBooking(room);
+                        }}
+                      >
+                        Đặt lịch xem
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      block
+                      icon={<EyeOutlined />}
+                      style={{ marginTop: 16, borderRadius: 10, fontWeight: 600, height: 38 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedRoom(room);
+                      }}
+                    >
+                      Xem ảnh &amp; Chi tiết nội thất
+                    </Button>
+                  )}
                 </Card>
               </Col>
             );
@@ -437,7 +532,128 @@ export const XemPhong: React.FC = () => {
         onClose={() => setSelectedRoom(null)}
         showOccupants={false}
         isPublicGuest
+        onBookRoom={(phong) => {
+          setSelectedRoom(null);
+          handleOpenBooking(phong);
+        }}
       />
+
+      {/* Modal Đặt lịch xem phòng / Đăng ký thuê */}
+      <Modal
+        open={!!bookingRoom}
+        onCancel={() => setBookingRoom(null)}
+        footer={null}
+        width={540}
+        destroyOnClose
+        title={
+          <Space size={8}>
+            <CalendarOutlined style={{ color: '#2563eb' }} />
+            <span>
+              Đặt Lịch Xem / Đăng Ký Thuê Phòng{' '}
+              <Tag color="blue" style={{ marginLeft: 4 }}>
+                {bookingRoom?.maPhong}
+              </Tag>
+            </span>
+          </Space>
+        }
+      >
+        {bookingRoom && (
+          <Form form={bookingForm} layout="vertical" onFinish={handleSubmitBooking}>
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: 10,
+                padding: '10px 14px',
+                marginBottom: 14,
+                fontSize: 13,
+              }}
+            >
+              <div>
+                <strong>{bookingRoom.tenPhong || `Phòng ${bookingRoom.maPhong}`}</strong> ({bookingRoom.tenKhu})
+              </div>
+              <div style={{ color: '#2563eb', fontWeight: 700, marginTop: 2 }}>
+                {new Intl.NumberFormat('vi-VN').format(bookingRoom.giaThue)} đ/tháng • Tối đa{' '}
+                {bookingRoom.soNguoiToiDa} người • {bookingRoom.dienTich} m²
+              </div>
+            </div>
+
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  label="Họ và tên"
+                  name="hoTen"
+                  rules={[{ required: true, message: 'Vui lòng nhập họ tên!' }]}
+                >
+                  <Input prefix={<UserOutlined />} placeholder="VD: Nguyễn Văn A" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  label="Số điện thoại"
+                  name="soDienThoai"
+                  rules={[{ required: true, message: 'Vui lòng nhập số điện thoại!' }]}
+                >
+                  <Input prefix={<PhoneOutlined />} placeholder="VD: 0901234567" />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item
+                  label="Email nhận xác nhận (nếu có)"
+                  name="email"
+                  rules={[{ type: 'email', message: 'Email không hợp lệ!' }]}
+                >
+                  <Input prefix={<MailOutlined />} placeholder="example@gmail.com" />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item label="Số CCCD (Không bắt buộc)" name="cccd">
+                  <Input placeholder="Có thể bổ sung khi đến xem phòng" />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Row gutter={12}>
+              <Col xs={24} sm={12}>
+                <Form.Item label="Ngày dự kiến xem / nhận phòng" name="ngayDuKienNhan">
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    format="DD/MM/YYYY"
+                    disabledDate={(current) =>
+                      !!current && current.isBefore(dayjs(getTodayVNISO()), 'day')
+                    }
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} sm={12}>
+                <Form.Item label={`Số người ở (Tối đa ${bookingRoom.soNguoiToiDa})`} name="soNguoiO">
+                  <InputNumber
+                    min={1}
+                    max={bookingRoom.soNguoiToiDa || 4}
+                    style={{ width: '100%' }}
+                  />
+                </Form.Item>
+              </Col>
+            </Row>
+
+            <Form.Item label="Ghi chú thêm (Giờ hẹn xem phòng, nhu cầu xe máy...)" name="ghiChu">
+              <Input.TextArea rows={3} placeholder="VD: Mình muốn qua xem phòng lúc 17h30 chiều mai..." />
+            </Form.Item>
+
+            <div style={{ textAlign: 'right', marginTop: 10 }}>
+              <Space>
+                <Button onClick={() => setBookingRoom(null)}>Hủy</Button>
+                <Button type="primary" htmlType="submit" loading={bookingSubmitting} icon={<CalendarOutlined />}>
+                  Gửi yêu cầu đặt lịch
+                </Button>
+              </Space>
+            </div>
+          </Form>
+        )}
+      </Modal>
     </div>
   );
 

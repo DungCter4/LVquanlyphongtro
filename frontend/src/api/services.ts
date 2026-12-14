@@ -8,10 +8,11 @@ import {
   ChiSoDienNuocItem,
   DichVuItem,
   HoaDonItem,
+  LichSuThanhToanItem,
   YeuCauSuaChuaItem,
   UserAccount,
 } from './mockData';
-import { LoaiDienNuoc, TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../types';
+import { LoaiDienNuoc, TrangThaiDangKy, TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../types';
 
 export interface BackendLoginResponse {
   token: string;
@@ -120,6 +121,31 @@ function inferServiceIcon(tenDichVu: string): string {
   return '⚙️';
 }
 
+function mapThanhToanFromBackend(tt: any, fallbackHoaDonId = 0): LichSuThanhToanItem {
+  return {
+    id: tt.id,
+    hoaDonId: tt.hoaDonId ?? fallbackHoaDonId,
+    maHoaDon: tt.maHoaDon || '',
+    maPhong: tt.maPhong || '',
+    tenNguoiThue: tt.tenNguoiThue || '',
+    thang: tt.thang != null ? Number(tt.thang) : undefined,
+    nam: tt.nam != null ? Number(tt.nam) : undefined,
+    conLaiHoaDon: tt.conLaiHoaDon != null ? Number(tt.conLaiHoaDon) : undefined,
+    soTien: Number(tt.soTien || 0),
+    ngayThanhToan: tt.ngayThanhToan || '',
+    phuongThuc: tt.phuongThuc || 'TIEN_MAT',
+    nganHang: tt.nganHang || '',
+    maGiaoDich: tt.maGiaoDich || '',
+    nguoiXacNhan: tt.nguoiXacNhan || 'Quản lý / Nhân viên',
+    ghiChu: tt.ghiChu || '',
+    trangThai: tt.trangThai || 'THANH_CONG',
+    kenhThanhToan: tt.kenhThanhToan || 'TRUC_TIEP',
+    anhBienLai: tt.anhBienLai || '',
+    lyDoTuChoi: tt.lyDoTuChoi || '',
+    ngayDuyet: tt.ngayDuyet || '',
+  };
+}
+
 // Helper chuẩn hóa dữ liệu Hóa Đơn từ Backend DTO -> Frontend HoaDonItem
 function mapHoaDonFromBackend(raw: any): HoaDonItem {
   return {
@@ -143,6 +169,7 @@ function mapHoaDonFromBackend(raw: any): HoaDonItem {
     trangThai: raw.trangThai as TrangThaiHoaDon,
     hanThanhToan: raw.hanThanhToan || '',
     ngayTao: raw.ngayTao ? String(raw.ngayTao).slice(0, 10) : getTodayVNISO(),
+    soPhieuChoDuyet: Number(raw.soPhieuChoDuyet || 0),
     chiTiet: (raw.chiTiet || []).map((ct: any) => ({
       loai: ct.loai,
       moTa: ct.moTa,
@@ -150,17 +177,7 @@ function mapHoaDonFromBackend(raw: any): HoaDonItem {
       donGia: Number(ct.donGia || 0),
       thanhTien: Number(ct.thanhTien || 0),
     })),
-    lichSuThanhToan: (raw.lichSuThanhToan || []).map((tt: any) => ({
-      id: tt.id,
-      hoaDonId: tt.hoaDonId ?? raw.id,
-      soTien: Number(tt.soTien || 0),
-      ngayThanhToan: tt.ngayThanhToan || '',
-      phuongThuc: tt.phuongThuc || 'TIEN_MAT',
-      nganHang: tt.nganHang || '',
-      maGiaoDich: tt.maGiaoDich || '',
-      nguoiXacNhan: tt.nguoiXacNhan || 'Quản lý / Nhân viên',
-      ghiChu: tt.ghiChu || '',
-    })),
+    lichSuThanhToan: (raw.lichSuThanhToan || []).map((tt: any) => mapThanhToanFromBackend(tt, raw.id)),
     ghiChu: raw.ghiChu || '',
   };
 }
@@ -205,6 +222,26 @@ function mapSuaChuaFromBackend(raw: any): YeuCauSuaChuaItem {
 export const authApi = {
   login: async (email: string, matKhau: string): Promise<BackendLoginResponse> => {
     const { data } = await axiosClient.post<BackendLoginResponse>('/auth/login', { email, matKhau });
+    return data;
+  },
+  me: async (): Promise<BackendLoginResponse> => {
+    const { data } = await axiosClient.get<BackendLoginResponse>('/auth/me');
+    return data;
+  },
+  updateProfile: async (payload: { hoTen: string; soDienThoai?: string }): Promise<BackendLoginResponse> => {
+    const { data } = await axiosClient.put<BackendLoginResponse>('/auth/profile', payload);
+    return data;
+  },
+  changePassword: async (payload: { matKhauCu: string; matKhauMoi: string }): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>('/auth/change-password', payload);
+    return data;
+  },
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>('/auth/forgot-password', { email });
+    return data;
+  },
+  resetPassword: async (payload: { email: string; otp: string; matKhauMoi: string }): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>('/auth/reset-password', payload);
     return data;
   },
   toUserAccount: (res: BackendLoginResponse): UserAccount => ({
@@ -290,6 +327,51 @@ function mapPhongFromBackend(p: any): PhongItem {
   };
 }
 
+export interface DangKyThueItem {
+  id: number;
+  phongId: number;
+  maPhong: string;
+  tenPhong: string;
+  tenKhu?: string;
+  giaThue: number;
+  trangThaiPhong: TrangThaiPhong;
+  soNguoiToiDa?: number;
+  nguoiThueId: number;
+  hoTen: string;
+  soDienThoai: string;
+  email?: string;
+  cccd?: string;
+  ngayDangKy: string;
+  ngayDuKienNhan?: string;
+  soNguoiO: number;
+  tienCoc: number;
+  trangThai: TrangThaiDangKy;
+  ghiChu?: string;
+  lyDoHuy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicDangKyThuePayload {
+  phongId: number;
+  hoTen: string;
+  soDienThoai: string;
+  email?: string;
+  cccd?: string;
+  ngayDuKienNhan?: string;
+  soNguoiO?: number;
+  ghiChu?: string;
+}
+
+export interface AutomationRunResult {
+  overdueInvoicesUpdated: number;
+  expiringContractsUpdated: number;
+  expiredContractsUpdated: number;
+  notificationsSent: number;
+  ranAt: string;
+  message: string;
+}
+
 export const publicApi = {
   getRooms: async (params?: { khuNhaId?: number; trangThai?: TrangThaiPhong }): Promise<PhongItem[]> => {
     const { data } = await axiosClient.get<any[]>('/public/phong', { params });
@@ -298,6 +380,42 @@ export const publicApi = {
   getKhuNha: async (): Promise<KhuNhaItem[]> => {
     const { data } = await axiosClient.get<KhuNhaItem[]>('/public/khu-nha');
     return data;
+  },
+  submitBooking: async (payload: PublicDangKyThuePayload): Promise<DangKyThueItem> => {
+    const { data } = await axiosClient.post<DangKyThueItem>('/public/dang-ky-thue', payload);
+    return {
+      ...data,
+      giaThue: Number(data.giaThue || 0),
+      tienCoc: Number(data.tienCoc || 0),
+      soNguoiO: Number(data.soNguoiO || 1),
+    };
+  },
+};
+
+export const dangKyThueApi = {
+  getAll: async (params?: { trangThai?: TrangThaiDangKy; phongId?: number }): Promise<DangKyThueItem[]> => {
+    const { data } = await axiosClient.get<DangKyThueItem[]>('/dang-ky-thue', { params });
+    return data.map((d) => ({
+      ...d,
+      giaThue: Number(d.giaThue || 0),
+      tienCoc: Number(d.tienCoc || 0),
+      soNguoiO: Number(d.soNguoiO || 1),
+    }));
+  },
+  updateStatus: async (
+    id: number,
+    payload: { trangThai: TrangThaiDangKy; tienCoc?: number; ghiChu?: string; lyDoHuy?: string }
+  ): Promise<DangKyThueItem> => {
+    const { data } = await axiosClient.put<DangKyThueItem>(`/dang-ky-thue/${id}/trang-thai`, payload);
+    return {
+      ...data,
+      giaThue: Number(data.giaThue || 0),
+      tienCoc: Number(data.tienCoc || 0),
+      soNguoiO: Number(data.soNguoiO || 1),
+    };
+  },
+  delete: async (id: number): Promise<void> => {
+    await axiosClient.delete(`/dang-ky-thue/${id}`);
   },
 };
 
@@ -581,6 +699,94 @@ export const hoaDonApi = {
     const { data } = await axiosClient.post(`/hoa-don/${id}/huy`);
     return mapHoaDonFromBackend(data);
   },
+  nhacNo: async (id: number, loiNhan?: string): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>(`/hoa-don/${id}/nhac-no`, {
+      loiNhan,
+    });
+    return data;
+  },
+};
+
+export interface PaymentConfig {
+  bankId: string;
+  bankName: string;
+  accountNo: string;
+  accountName: string;
+  vietQrTemplate: string;
+  vnpayConfigured: boolean;
+}
+
+export interface VnpayCreateResponse {
+  paymentUrl: string;
+  maGiaoDich: string;
+  thanhToanId: number;
+}
+
+export interface VnpayVerifyResponse {
+  success: boolean;
+  code: string;
+  message: string;
+  hoaDonId?: number;
+  maHoaDon?: string;
+  maPhong?: string;
+  maGiaoDich?: string;
+  vnpTransactionNo?: string;
+  nganHang?: string;
+  soTien?: number;
+  ngayThanhToan?: string;
+}
+
+export const thanhToanApi = {
+  getConfig: async (): Promise<PaymentConfig> => {
+    const { data } = await axiosClient.get<PaymentConfig>('/thanh-toan/cau-hinh');
+    return data;
+  },
+  createVnpayUrl: async (hoaDonId: number, soTien: number): Promise<VnpayCreateResponse> => {
+    const { data } = await axiosClient.post<VnpayCreateResponse>('/thanh-toan/vnpay/create', {
+      hoaDonId,
+      soTien,
+    });
+    return data;
+  },
+  verifyVnpayReturn: async (queryString: string): Promise<VnpayVerifyResponse> => {
+    const normalized = queryString
+      ? queryString.startsWith('?')
+        ? queryString
+        : `?${queryString}`
+      : '';
+    const { data } = await axiosClient.get<VnpayVerifyResponse>(`/thanh-toan/vnpay-verify${normalized}`);
+    return data;
+  },
+  submitVietQrReceipt: async (payload: {
+    hoaDonId: number;
+    soTien: number;
+    maGiaoDich?: string;
+    ghiChu?: string;
+    file: File;
+  }): Promise<LichSuThanhToanItem> => {
+    const formData = new FormData();
+    formData.append('hoaDonId', String(payload.hoaDonId));
+    formData.append('soTien', String(payload.soTien));
+    if (payload.maGiaoDich) formData.append('maGiaoDich', payload.maGiaoDich);
+    if (payload.ghiChu) formData.append('ghiChu', payload.ghiChu);
+    formData.append('file', payload.file);
+    const { data } = await axiosClient.post('/thanh-toan/vietqr/gui-bien-lai', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return mapThanhToanFromBackend(data);
+  },
+  getPendingPayments: async (): Promise<LichSuThanhToanItem[]> => {
+    const { data } = await axiosClient.get<any[]>('/thanh-toan/cho-duyet');
+    return data.map((tt) => mapThanhToanFromBackend(tt));
+  },
+  approvePayment: async (thanhToanId: number): Promise<HoaDonItem> => {
+    const { data } = await axiosClient.post(`/thanh-toan/${thanhToanId}/duyet`);
+    return mapHoaDonFromBackend(data);
+  },
+  rejectPayment: async (thanhToanId: number, lyDo: string): Promise<LichSuThanhToanItem> => {
+    const { data } = await axiosClient.post(`/thanh-toan/${thanhToanId}/tu-choi`, { lyDo });
+    return mapThanhToanFromBackend(data);
+  },
 };
 
 export const suaChuaApi = {
@@ -611,6 +817,10 @@ export const suaChuaApi = {
 export const dashboardApi = {
   getThongKe: async (): Promise<DashboardThongKe> => {
     const { data } = await axiosClient.get<DashboardThongKe>('/dashboard/thong-ke');
+    return data;
+  },
+  runAutomation: async (): Promise<AutomationRunResult> => {
+    const { data } = await axiosClient.post<AutomationRunResult>('/dashboard/chay-tu-dong');
     return data;
   },
 };

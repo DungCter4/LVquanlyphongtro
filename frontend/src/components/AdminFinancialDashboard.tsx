@@ -5,43 +5,45 @@ import {
   Card,
   Col,
   Empty,
+  Modal,
   Progress,
   Row,
   Segmented,
   Select,
   Space,
-  Statistic,
   Table,
   Tabs,
   Tag,
   Tooltip,
+  message,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
+  AppstoreOutlined,
   ArrowDownOutlined,
   ArrowRightOutlined,
   ArrowUpOutlined,
-  BankOutlined,
   CheckCircleOutlined,
   DollarOutlined,
   DownloadOutlined,
-  FundOutlined,
   HomeOutlined,
   InfoCircleOutlined,
   SafetyOutlined,
+  SyncOutlined,
+  TableOutlined,
   ThunderboltOutlined,
   ToolOutlined,
   WalletOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
-  ComposedChart,
   Legend,
-  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -56,7 +58,7 @@ import {
   PhongItem,
   YeuCauSuaChuaItem,
 } from '../api/mockData';
-import { DashboardThongKe } from '../api/services';
+import { DashboardThongKe, dashboardApi } from '../api/services';
 import { useData } from '../contexts/DataContext';
 import { TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong } from '../types';
 import { formatDateVN } from '../utils/formatDate';
@@ -94,6 +96,85 @@ function getInvoiceRepairFee(inv: HoaDonItem): number {
     .reduce((sum, ct) => sum + Number(ct.thanhTien || 0), 0);
 }
 
+function calcDeltaPct(curr: number, prev: number): number | null {
+  if (prev <= 0) return null;
+  return Math.round(((curr - prev) / prev) * 1000) / 10;
+}
+
+const WaterDropIcon: React.FC<{ style?: React.CSSProperties }> = ({ style }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="currentColor"
+    aria-hidden="true"
+    style={{ display: 'inline-block', verticalAlign: '-0.125em', ...style }}
+  >
+    <path d="M12 2.5C12 2.5 5.5 10.2 5.5 14.5C5.5 18.09 8.41 21 12 21C15.59 21 18.5 18.09 18.5 14.5C18.5 10.2 12 2.5 12 2.5ZM9.6 16.5C8.9 15.8 8.6 14.7 8.8 13.5C8.9 12.95 9.65 13 9.75 13.55C9.9 14.4 10.2 15.1 10.8 15.6C11.2 15.95 10.05 16.9 9.6 16.5Z" />
+  </svg>
+);
+
+const cardSurfaceStyle: React.CSSProperties = {
+  background: '#ffffff',
+  borderRadius: 16,
+  border: '1px solid #eef2f6',
+  boxShadow: '0 2px 10px rgba(15, 23, 42, 0.03)',
+};
+
+type CategoryKey = 'TIEN_PHONG' | 'TIEN_DIEN' | 'TIEN_NUOC' | 'TIEN_DICH_VU' | 'SUA_CHUA';
+
+interface CategoryMeta {
+  key: CategoryKey;
+  label: string;
+  color: string;
+  tintBg: string;
+  ringColor: string;
+  icon: React.ReactNode;
+}
+
+const CATEGORY_META: Record<CategoryKey, CategoryMeta> = {
+  TIEN_PHONG: {
+    key: 'TIEN_PHONG',
+    label: 'Tiền phòng',
+    color: '#2563eb',
+    tintBg: '#eff6ff',
+    ringColor: 'rgba(37, 99, 235, 0.14)',
+    icon: <HomeOutlined />,
+  },
+  TIEN_DIEN: {
+    key: 'TIEN_DIEN',
+    label: 'Tiền điện',
+    color: '#f59e0b',
+    tintBg: '#fffbeb',
+    ringColor: 'rgba(245, 158, 11, 0.16)',
+    icon: <ThunderboltOutlined />,
+  },
+  TIEN_NUOC: {
+    key: 'TIEN_NUOC',
+    label: 'Tiền nước',
+    color: '#06b6d4',
+    tintBg: '#ecfeff',
+    ringColor: 'rgba(6, 182, 212, 0.16)',
+    icon: <WaterDropIcon />,
+  },
+  TIEN_DICH_VU: {
+    key: 'TIEN_DICH_VU',
+    label: 'Dịch vụ',
+    color: '#8b5cf6',
+    tintBg: '#f5f3ff',
+    ringColor: 'rgba(139, 92, 246, 0.16)',
+    icon: <AppstoreOutlined />,
+  },
+  SUA_CHUA: {
+    key: 'SUA_CHUA',
+    label: 'Sửa chữa',
+    color: '#f97316',
+    tintBg: '#fff7ed',
+    ringColor: 'rgba(249, 115, 22, 0.16)',
+    icon: <ToolOutlined />,
+  },
+};
+
 interface TooltipEntry {
   name?: string;
   value?: number;
@@ -112,10 +193,10 @@ const VndChartTooltip: React.FC<{
       style={{
         background: '#ffffff',
         border: '1px solid #e2e8f0',
-        borderRadius: 10,
+        borderRadius: 12,
         padding: '10px 14px',
-        boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
-        minWidth: 210,
+        boxShadow: '0 10px 28px rgba(15, 23, 42, 0.12)',
+        minWidth: 200,
       }}
     >
       {label && (
@@ -138,10 +219,10 @@ const VndChartTooltip: React.FC<{
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#475569' }}>
             <span
               style={{
-                width: 9,
-                height: 9,
+                width: 8,
+                height: 8,
                 borderRadius: '50%',
-                background: entry.color || '#3b82f6',
+                background: entry.color || '#2563eb',
                 display: 'inline-block',
               }}
             />
@@ -181,6 +262,83 @@ const PieVndTooltip: React.FC<{
   );
 };
 
+/** Đồng hồ bán nguyệt kiểu TailAdmin hiển thị Tỷ lệ thu tiền (%) */
+const CollectionSemiGauge: React.FC<{ percent: number; hasInvoices: boolean }> = ({
+  percent,
+  hasInvoices,
+}) => {
+  const clamped = Math.min(100, Math.max(0, percent));
+  const radius = 86;
+  const halfCircumference = Math.PI * radius;
+  const dashOffset = halfCircumference * (1 - clamped / 100);
+  const strokeColor =
+    clamped >= 85 ? '#10b981' : clamped >= 50 ? '#2563eb' : clamped > 0 ? '#f97316' : '#cbd5e1';
+
+  const statusTag = !hasInvoices
+    ? { label: 'Chưa có HĐ', bg: '#f1f5f9', color: '#64748b' }
+    : clamped >= 85
+      ? { label: 'Thu tốt', bg: '#dcfce7', color: '#15803d' }
+      : clamped >= 50
+        ? { label: 'Đang thu', bg: '#dbeafe', color: '#1d4ed8' }
+        : { label: 'Cần nhắc nợ', bg: '#ffedd5', color: '#c2410c' };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', margin: '4px 0 8px' }}>
+      <div style={{ position: 'relative', width: 224, height: 124 }}>
+        <svg viewBox="0 0 240 132" width="100%" height="100%" style={{ overflow: 'visible' }}>
+          <path
+            d="M 34 114 A 86 86 0 0 1 206 114"
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth={16}
+            strokeLinecap="round"
+          />
+          {clamped > 0 && (
+            <path
+              d="M 34 114 A 86 86 0 0 1 206 114"
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth={16}
+              strokeLinecap="round"
+              strokeDasharray={halfCircumference}
+              strokeDashoffset={dashOffset}
+              style={{ transition: 'stroke-dashoffset 0.6s ease, stroke 0.3s ease' }}
+            />
+          )}
+        </svg>
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 8,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#0f172a', lineHeight: 1.1 }}>
+            {clamped}%
+          </div>
+          <span
+            style={{
+              marginTop: 6,
+              padding: '2px 10px',
+              borderRadius: 999,
+              fontSize: 11,
+              fontWeight: 600,
+              background: statusTag.bg,
+              color: statusTag.color,
+            }}
+          >
+            {statusTag.label}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 interface MonthlyRow {
   key: string;
   label: string;
@@ -207,9 +365,12 @@ interface RoomComparisonRow {
   tenKhu: string;
   trangThai: TrangThaiPhong;
   tienPhong: number;
+  tienDien: number;
+  tienNuoc: number;
   dienNuoc: number;
   tienDichVu: number;
   tienSuaChuaKhach: number;
+  tongSuaChua: number;
   tongPhaiThu: number;
   daThu: number;
   conNo: number;
@@ -221,11 +382,43 @@ export const AdminFinancialDashboard: React.FC<{
   dashboardStats: DashboardThongKe | null;
 }> = ({ dashboardStats }) => {
   const navigate = useNavigate();
-  const { phongList, hopDongList, hoaDonList, yeuCauList } = useData();
+  const { phongList, hopDongList, hoaDonList, yeuCauList, refreshAllData } = useData();
+  const [automationLoading, setAutomationLoading] = useState(false);
 
+  const handleRunAutomation = async () => {
+    try {
+      setAutomationLoading(true);
+      const res = await dashboardApi.runAutomation();
+      await refreshAllData();
+      Modal.info({
+        title: 'Kết quả quét tự động hóa hệ thống',
+        content: (
+          <div style={{ lineHeight: 1.8 }}>
+            <div>• Hóa đơn chuyển Quá hạn: <strong>{res.overdueInvoicesUpdated}</strong></div>
+            <div>• Hợp đồng chuyển Sắp hết hạn (≤ 30 ngày): <strong>{res.expiringContractsUpdated}</strong></div>
+            <div>• Hợp đồng chuyển Đã hết hạn: <strong>{res.expiredContractsUpdated}</strong></div>
+            <div>• Thông báo nhắc nhở đã phát hành: <strong>{res.notificationsSent}</strong></div>
+            <div style={{ marginTop: 8, color: '#059669' }}>{res.message}</div>
+          </div>
+        ),
+      });
+    } catch {
+      message.error('Không thể chạy quét tự động lúc này!');
+    } finally {
+      setAutomationLoading(false);
+    }
+  };
+
+  const [activeMainTab, setActiveMainTab] = useState<'TAI_CHINH' | 'VAN_HANH'>('TAI_CHINH');
   const [periodFilter, setPeriodFilter] = useState<string>('ALL');
   const [khuFilter, setKhuFilter] = useState<string>('ALL');
-  const [compareMode, setCompareMode] = useState<'PHONG' | 'KHU' | 'KENH_THU'>('PHONG');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('TIEN_PHONG');
+  const [categoryViewMode, setCategoryViewMode] = useState<'THANG' | 'PHONG'>('THANG');
+  const [summaryMode, setSummaryMode] = useState<'COLLECTED_VS_BILLED' | 'NET_CASHFLOW'>(
+    'COLLECTED_VS_BILLED'
+  );
+  const [rankingTab, setRankingTab] = useState<'TOP_PAID' | 'DEBT' | 'BY_KHU'>('TOP_PAID');
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
 
   const roomById = useMemo(() => {
     const map = new Map<number, PhongItem>();
@@ -261,7 +454,7 @@ export const AdminFinancialDashboard: React.FC<{
     [hoaDonList]
   );
 
-  // Tập các tùy chọn kỳ tháng & năm từ Hóa đơn + Yêu cầu sửa chữa
+  // Tập kỳ tháng & năm từ Hóa đơn + Yêu cầu sửa chữa
   const { periodOptions, sortedPeriodsAsc } = useMemo(() => {
     const periodMap = new Map<string, { thang: number; nam: number }>();
     const yearSet = new Set<number>();
@@ -355,7 +548,7 @@ export const AdminFinancialDashboard: React.FC<{
     [hopDongList, khuFilter, roomById, roomByCode]
   );
 
-  // KPI tổng hợp theo phạm vi đang lọc
+  // KPI tổng hợp & phân tách theo phạm vi đang lọc
   const kpi = useMemo(() => {
     let tienPhong = 0;
     let tienDien = 0;
@@ -389,24 +582,26 @@ export const AdminFinancialDashboard: React.FC<{
 
       let recordedBank = 0;
       let recordedCash = 0;
-      (inv.lichSuThanhToan || []).forEach((tt) => {
-        if (tt.phuongThuc === 'CHUYEN_KHOAN') recordedBank += Number(tt.soTien || 0);
-        else recordedCash += Number(tt.soTien || 0);
-      });
+      (inv.lichSuThanhToan || [])
+        .filter((tt) => !tt.trangThai || tt.trangThai === 'THANH_CONG')
+        .forEach((tt) => {
+          if (tt.phuongThuc === 'CHUYEN_KHOAN') recordedBank += Number(tt.soTien || 0);
+          else recordedCash += Number(tt.soTien || 0);
+        });
       bankPaid += recordedBank;
       cashPaid += recordedCash + Math.max(0, paid - (recordedBank + recordedCash));
     });
 
     let landlordRepairCost = 0;
     let landlordRepairCount = 0;
-    let tenantRepairReported = 0;
     let tenantRepairPending = 0;
+    let repairWithCostCount = 0;
 
     scopedRepairs.forEach((yc: YeuCauSuaChuaItem) => {
       const cost = Number(yc.chiPhi || 0);
       if (cost <= 0) return;
+      repairWithCostCount++;
       if (yc.benChiTra === 'KHACH_THUE') {
-        tenantRepairReported += cost;
         if (!yc.maHoaDon && yc.trangThai === 'DA_SUA') {
           tenantRepairPending += cost;
         }
@@ -416,6 +611,7 @@ export const AdminFinancialDashboard: React.FC<{
       }
     });
 
+    const suaChuaTotal = landlordRepairCost + tienSuaChuaKhach;
     const netCashFlow = totalCollected - landlordRepairCost;
     const collectionRate = totalBilled > 0 ? Math.round((totalCollected / totalBilled) * 1000) / 10 : 0;
     const netMargin = totalCollected > 0 ? Math.round((netCashFlow / totalCollected) * 1000) / 10 : 0;
@@ -462,21 +658,54 @@ export const AdminFinancialDashboard: React.FC<{
             .filter((p) => p.trangThai === TrangThaiPhong.DANG_THUE)
             .reduce((sum, p) => sum + Number(p.giaThue || 0), 0);
 
-    // So sánh % với tháng trước nếu đang lọc theo 1 tháng cụ thể
-    let prevMonthBilledDelta: number | null = null;
+    // So sánh % với tháng liền trước cho từng khoản khi đang lọc theo 1 tháng cụ thể
+    const prevMonthDeltas: Record<CategoryKey | 'TOTAL_BILLED', number | null> = {
+      TIEN_PHONG: null,
+      TIEN_DIEN: null,
+      TIEN_NUOC: null,
+      TIEN_DICH_VU: null,
+      SUA_CHUA: null,
+      TOTAL_BILLED: null,
+    };
+
     if (periodFilter.startsWith('MONTH:')) {
       const [fy, fm] = periodFilter.slice(6).split('-').map(Number);
       const prevDate = new Date(fy, fm - 2, 1);
       const py = prevDate.getFullYear();
       const pm = prevDate.getMonth() + 1;
-      const prevBilled = validInvoicesAll
-        .filter(
-          (h) => matchesKhu(h.phongId, h.maPhong, h.tenKhu) && h.thang === pm && h.nam === py
-        )
-        .reduce((sum, h) => sum + Number(h.tongTien || 0), 0);
-      if (prevBilled > 0) {
-        prevMonthBilledDelta = Math.round(((totalBilled - prevBilled) / prevBilled) * 1000) / 10;
-      }
+
+      let prevPhong = 0;
+      let prevDien = 0;
+      let prevNuoc = 0;
+      let prevDichVu = 0;
+      let prevSuaChuaKhach = 0;
+      let prevBilled = 0;
+
+      validInvoicesAll
+        .filter((h) => matchesKhu(h.phongId, h.maPhong, h.tenKhu) && h.thang === pm && h.nam === py)
+        .forEach((h) => {
+          prevPhong += Number(h.tienPhong || 0);
+          prevDien += Number(h.tienDien || 0);
+          prevNuoc += Number(h.tienNuoc || 0);
+          prevDichVu += Number(h.tienDichVu || 0);
+          prevSuaChuaKhach += getInvoiceRepairFee(h);
+          prevBilled += Number(h.tongTien || 0);
+        });
+
+      const prevChuTroRepair = yeuCauList
+        .filter((yc) => {
+          if (!matchesKhu(yc.phongId, yc.maPhong) || yc.benChiTra === 'KHACH_THUE') return false;
+          const ym = extractMonthYear(yc.ngayGui);
+          return ym != null && ym.nam === py && ym.thang === pm;
+        })
+        .reduce((s, yc) => s + Number(yc.chiPhi || 0), 0);
+
+      prevMonthDeltas.TIEN_PHONG = calcDeltaPct(tienPhong, prevPhong);
+      prevMonthDeltas.TIEN_DIEN = calcDeltaPct(tienDien, prevDien);
+      prevMonthDeltas.TIEN_NUOC = calcDeltaPct(tienNuoc, prevNuoc);
+      prevMonthDeltas.TIEN_DICH_VU = calcDeltaPct(tienDichVu, prevDichVu);
+      prevMonthDeltas.SUA_CHUA = calcDeltaPct(suaChuaTotal, prevChuTroRepair + prevSuaChuaKhach);
+      prevMonthDeltas.TOTAL_BILLED = calcDeltaPct(totalBilled, prevBilled);
     }
 
     return {
@@ -485,6 +714,7 @@ export const AdminFinancialDashboard: React.FC<{
       tienNuoc,
       tienDichVu,
       tienSuaChuaKhach,
+      suaChuaTotal,
       totalBilled,
       totalCollected,
       totalDebt,
@@ -494,8 +724,8 @@ export const AdminFinancialDashboard: React.FC<{
       cashPaid,
       landlordRepairCost,
       landlordRepairCount,
-      tenantRepairReported,
       tenantRepairPending,
+      repairWithCostCount,
       netCashFlow,
       collectionRate,
       netMargin,
@@ -507,7 +737,7 @@ export const AdminFinancialDashboard: React.FC<{
       repairingRooms,
       occupancyRate,
       estimatedMonthlyRent,
-      prevMonthBilledDelta,
+      prevMonthDeltas,
     };
   }, [
     scopedInvoices,
@@ -515,14 +745,17 @@ export const AdminFinancialDashboard: React.FC<{
     scopedContracts,
     scopedPhongs,
     validInvoicesAll,
+    yeuCauList,
     khuFilter,
     periodFilter,
     dashboardStats,
+    roomById,
+    roomByCode,
   ]);
 
-  // Chuỗi dữ liệu theo từng tháng cho Biểu đồ 1, Biểu đồ 3 và Bảng 1
-  // Khi đang lọc 1 tháng cụ thể, timeline giữ toàn bộ các tháng cùng năm đó (theo khu) để vẫn thấy được đường xu hướng
-  const monthlyRowsAsc: MonthlyRow[] = useMemo(() => {
+  // Chuỗi dữ liệu theo từng tháng cho cả Phần 1 (từng khoản) và Phần 2 (tổng hợp)
+  // Khi đang lọc 1 tháng cụ thể, timeline giữ toàn bộ các tháng cùng năm đó để vẫn thấy xu hướng
+  const { monthlyRowsAsc, activeTrendYear } = useMemo(() => {
     const filterYear = periodFilter.startsWith('YEAR:')
       ? Number(periodFilter.slice(5))
       : periodFilter.startsWith('MONTH:')
@@ -582,7 +815,6 @@ export const AdminFinancialDashboard: React.FC<{
       row.chiBaoTriChuTro += cost;
     });
 
-    // Bổ sung tháng rỗng trong sortedPeriodsAsc cùng năm nếu có
     sortedPeriodsAsc.forEach((p) => {
       if (filterYear == null || p.nam === filterYear) {
         const key = `${p.nam}-${String(p.thang).padStart(2, '0')}`;
@@ -594,32 +826,95 @@ export const AdminFinancialDashboard: React.FC<{
       }
     });
 
-    return Array.from(bucket.values())
+    const rows = Array.from(bucket.values())
       .map((r) => ({
         ...r,
         dongTienRong: r.daThu - r.chiBaoTriChuTro,
         tyLeThu: r.tongPhaiThu > 0 ? Math.round((r.daThu / r.tongPhaiThu) * 1000) / 10 : 0,
       }))
       .sort((a, b) => a.key.localeCompare(b.key));
+
+    return { monthlyRowsAsc: rows, activeTrendYear: filterYear };
   }, [validInvoicesAll, yeuCauList, sortedPeriodsAsc, khuFilter, periodFilter, roomById, roomByCode]);
 
   const monthlyTableDesc = useMemo(() => [...monthlyRowsAsc].reverse(), [monthlyRowsAsc]);
 
-  // Cơ cấu 5 khoản thu (Biểu đồ Donut)
-  const revenueBreakdownData = useMemo(() => {
-    const items = [
-      { name: 'Tiền thuê phòng', value: kpi.tienPhong, color: '#2563eb' },
+  // Cơ cấu 5 khoản thu trên Hóa đơn (Biểu đồ Donut mỏng)
+  const revenueBreakdownData = useMemo(
+    () => [
+      { name: 'Tiền phòng', value: kpi.tienPhong, color: '#2563eb' },
       { name: 'Tiền điện', value: kpi.tienDien, color: '#f59e0b' },
       { name: 'Tiền nước', value: kpi.tienNuoc, color: '#06b6d4' },
-      { name: 'Tiền dịch vụ', value: kpi.tienDichVu, color: '#8b5cf6' },
-      { name: 'Sửa chữa (Khách chịu)', value: kpi.tienSuaChuaKhach, color: '#f97316' },
-    ];
-    return items;
-  }, [kpi]);
+      { name: 'Dịch vụ', value: kpi.tienDichVu, color: '#8b5cf6' },
+      { name: 'Sửa chữa (Khách)', value: kpi.tienSuaChuaKhach, color: '#f97316' },
+    ],
+    [kpi]
+  );
 
   const totalBreakdown = revenueBreakdownData.reduce((s, i) => s + i.value, 0);
 
-  // Bảng & Biểu đồ so sánh theo từng phòng
+  // Dữ liệu 5 thẻ chọn khoản tiền ở Phần 1
+  const categoryCards = useMemo(() => {
+    const shareOf = (val: number) =>
+      kpi.totalBilled > 0 ? `${Math.round((val / kpi.totalBilled) * 1000) / 10}%` : '0%';
+    const isMonthMode = periodFilter.startsWith('MONTH:');
+
+    return [
+      {
+        ...CATEGORY_META.TIEN_PHONG,
+        amount: kpi.tienPhong,
+        delta: kpi.prevMonthDeltas.TIEN_PHONG,
+        badgeText: isMonthMode ? null : `${shareOf(kpi.tienPhong)} thu`,
+        subtext:
+          kpi.totalBilled > 0
+            ? `Chiếm ${shareOf(kpi.tienPhong)} tổng phải thu`
+            : 'Chưa có phát sinh',
+      },
+      {
+        ...CATEGORY_META.TIEN_DIEN,
+        amount: kpi.tienDien,
+        delta: kpi.prevMonthDeltas.TIEN_DIEN,
+        badgeText: isMonthMode ? null : `${shareOf(kpi.tienDien)} thu`,
+        subtext:
+          kpi.totalBilled > 0
+            ? `Chiếm ${shareOf(kpi.tienDien)} tổng phải thu`
+            : 'Chưa có phát sinh',
+      },
+      {
+        ...CATEGORY_META.TIEN_NUOC,
+        amount: kpi.tienNuoc,
+        delta: kpi.prevMonthDeltas.TIEN_NUOC,
+        badgeText: isMonthMode ? null : `${shareOf(kpi.tienNuoc)} thu`,
+        subtext:
+          kpi.totalBilled > 0
+            ? `Chiếm ${shareOf(kpi.tienNuoc)} tổng phải thu`
+            : 'Chưa có phát sinh',
+      },
+      {
+        ...CATEGORY_META.TIEN_DICH_VU,
+        amount: kpi.tienDichVu,
+        delta: kpi.prevMonthDeltas.TIEN_DICH_VU,
+        badgeText: isMonthMode ? null : `${shareOf(kpi.tienDichVu)} thu`,
+        subtext:
+          kpi.totalBilled > 0
+            ? `Chiếm ${shareOf(kpi.tienDichVu)} tổng phải thu`
+            : 'Chưa có phát sinh',
+      },
+      {
+        ...CATEGORY_META.SUA_CHUA,
+        amount: kpi.suaChuaTotal,
+        delta: kpi.prevMonthDeltas.SUA_CHUA,
+        badgeText: isMonthMode ? null : `${kpi.repairWithCostCount} ca chi`,
+        subtext: `Chủ: ${formatShortVND(kpi.landlordRepairCost)} • Khách: ${formatShortVND(
+          kpi.tienSuaChuaKhach
+        )}`,
+      },
+    ];
+  }, [kpi, periodFilter]);
+
+  const activeCategoryMeta = categoryCards.find((c) => c.key === selectedCategory) || categoryCards[0];
+
+  // Bảng & Dữ liệu so sánh từng phòng (tách riêng Điện & Nước)
   const roomComparisonRows: RoomComparisonRow[] = useMemo(() => {
     const map = new Map<number, RoomComparisonRow>();
     scopedPhongs.forEach((p) => {
@@ -630,9 +925,12 @@ export const AdminFinancialDashboard: React.FC<{
         tenKhu: p.tenKhu,
         trangThai: p.trangThai,
         tienPhong: 0,
+        tienDien: 0,
+        tienNuoc: 0,
         dienNuoc: 0,
         tienDichVu: 0,
         tienSuaChuaKhach: 0,
+        tongSuaChua: 0,
         tongPhaiThu: 0,
         daThu: 0,
         conNo: 0,
@@ -644,10 +942,16 @@ export const AdminFinancialDashboard: React.FC<{
     scopedInvoices.forEach((inv) => {
       const target = map.get(inv.phongId);
       if (!target) return;
+      const dien = Number(inv.tienDien || 0);
+      const nuoc = Number(inv.tienNuoc || 0);
+      const suaKhach = getInvoiceRepairFee(inv);
       target.tienPhong += Number(inv.tienPhong || 0);
-      target.dienNuoc += Number(inv.tienDien || 0) + Number(inv.tienNuoc || 0);
+      target.tienDien += dien;
+      target.tienNuoc += nuoc;
+      target.dienNuoc += dien + nuoc;
       target.tienDichVu += Number(inv.tienDichVu || 0);
-      target.tienSuaChuaKhach += getInvoiceRepairFee(inv);
+      target.tienSuaChuaKhach += suaKhach;
+      target.tongSuaChua += suaKhach;
       target.tongPhaiThu += Number(inv.tongTien || 0);
       target.daThu += Number(inv.daThanhToan || 0);
       target.conNo += Number(inv.conLai || 0);
@@ -656,24 +960,71 @@ export const AdminFinancialDashboard: React.FC<{
 
     scopedRepairs.forEach((yc) => {
       if (yc.benChiTra === 'KHACH_THUE') return;
+      const cost = Number(yc.chiPhi || 0);
+      if (cost <= 0) return;
       const target = map.get(yc.phongId);
       if (target) {
-        target.chiBaoTriChuTro += Number(yc.chiPhi || 0);
+        target.chiBaoTriChuTro += cost;
+        target.tongSuaChua += cost;
       }
     });
 
     return Array.from(map.values()).sort((a, b) => a.maPhong.localeCompare(b.maPhong, 'vi'));
   }, [scopedPhongs, scopedInvoices, scopedRepairs]);
 
-  const roomChartData = useMemo(
+  // Chuỗi dữ liệu cho Biểu đồ So sánh 1 khoản (Theo tháng / Theo phòng)
+  const categoryMonthlyChartData = useMemo(
     () =>
-      roomComparisonRows.filter(
-        (r) => r.tongPhaiThu > 0 || r.chiBaoTriChuTro > 0 || r.trangThai === TrangThaiPhong.DANG_THUE
-      ),
-    [roomComparisonRows]
+      monthlyRowsAsc.map((r) => ({
+        label: r.label,
+        value:
+          selectedCategory === 'TIEN_PHONG'
+            ? r.tienPhong
+            : selectedCategory === 'TIEN_DIEN'
+              ? r.tienDien
+              : selectedCategory === 'TIEN_NUOC'
+                ? r.tienNuoc
+                : selectedCategory === 'TIEN_DICH_VU'
+                  ? r.tienDichVu
+                  : r.chiBaoTriChuTro + r.tienSuaChuaKhach,
+        chuChiu: r.chiBaoTriChuTro,
+        khachChiu: r.tienSuaChuaKhach,
+      })),
+    [monthlyRowsAsc, selectedCategory]
   );
 
-  // So sánh theo khu nhà
+  const categoryRoomChartData = useMemo(() => {
+    const getVal = (r: RoomComparisonRow) => {
+      switch (selectedCategory) {
+        case 'TIEN_PHONG':
+          return r.tienPhong;
+        case 'TIEN_DIEN':
+          return r.tienDien;
+        case 'TIEN_NUOC':
+          return r.tienNuoc;
+        case 'TIEN_DICH_VU':
+          return r.tienDichVu;
+        case 'SUA_CHUA':
+          return r.tongSuaChua;
+      }
+    };
+
+    return roomComparisonRows
+      .filter((r) => {
+        const val = getVal(r);
+        if (selectedCategory === 'SUA_CHUA') return val > 0;
+        return val > 0 || r.tongPhaiThu > 0 || r.trangThai === TrangThaiPhong.DANG_THUE;
+      })
+      .map((r) => ({
+        maPhong: r.maPhong,
+        value: getVal(r),
+        chuChiu: r.chiBaoTriChuTro,
+        khachChiu: r.tienSuaChuaKhach,
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [roomComparisonRows, selectedCategory]);
+
+  // So sánh theo khu nhà cho Ranking card
   const khuChartData = useMemo(() => {
     const map = new Map<
       string,
@@ -717,8 +1068,24 @@ export const AdminFinancialDashboard: React.FC<{
         }
       });
 
-    return Array.from(map.values()).sort((a, b) => a.tenKhu.localeCompare(b.tenKhu, 'vi'));
+    return Array.from(map.values()).sort((a, b) => b.daThu - a.daThu);
   }, [phongList, validInvoicesAll, periodFilter, roomById, roomByCode]);
+
+  const topPaidRooms = useMemo(
+    () =>
+      roomComparisonRows
+        .filter((r) => r.daThu > 0 || r.tongPhaiThu > 0)
+        .sort((a, b) => b.daThu - a.daThu || b.tongPhaiThu - a.tongPhaiThu),
+    [roomComparisonRows]
+  );
+
+  const debtRooms = useMemo(
+    () =>
+      roomComparisonRows
+        .filter((r) => r.conNo > 0)
+        .sort((a, b) => b.conNo - a.conNo),
+    [roomComparisonRows]
+  );
 
   // Hợp đồng cần chú ý: CHỈ SAP_HET_HAN hoặc DA_HET_HAN
   const attentionContracts = useMemo(
@@ -888,7 +1255,7 @@ export const AdminFinancialDashboard: React.FC<{
       ),
     },
     {
-      title: 'Chi bảo trì (Chủ trọ)',
+      title: 'Chi bảo trì (Chủ)',
       dataIndex: 'chiBaoTriChuTro',
       key: 'chiBaoTriChuTro',
       align: 'right',
@@ -899,7 +1266,7 @@ export const AdminFinancialDashboard: React.FC<{
       ),
     },
     {
-      title: 'Dòng tiền ròng',
+      title: 'Thực nhận ròng',
       dataIndex: 'dongTienRong',
       key: 'dongTienRong',
       align: 'right',
@@ -944,18 +1311,25 @@ export const AdminFinancialDashboard: React.FC<{
       render: (v: number) => formatVND(v),
     },
     {
-      title: 'Điện + Nước',
-      dataIndex: 'dienNuoc',
-      key: 'dienNuoc',
+      title: 'Tiền điện',
+      dataIndex: 'tienDien',
+      key: 'tienDien',
       align: 'right',
-      render: (v: number) => formatVND(v),
+      render: (v: number) => <span style={{ color: '#b45309' }}>{formatVND(v)}</span>,
+    },
+    {
+      title: 'Tiền nước',
+      dataIndex: 'tienNuoc',
+      key: 'tienNuoc',
+      align: 'right',
+      render: (v: number) => <span style={{ color: '#0e7490' }}>{formatVND(v)}</span>,
     },
     {
       title: 'Dịch vụ',
       dataIndex: 'tienDichVu',
       key: 'tienDichVu',
       align: 'right',
-      render: (v: number) => formatVND(v),
+      render: (v: number) => <span style={{ color: '#6d28d9' }}>{formatVND(v)}</span>,
     },
     {
       title: 'Sửa chữa (Khách)',
@@ -990,7 +1364,7 @@ export const AdminFinancialDashboard: React.FC<{
       ),
     },
     {
-      title: 'Chi bảo trì (Chủ trọ)',
+      title: 'Chi bảo trì (Chủ)',
       dataIndex: 'chiBaoTriChuTro',
       key: 'chiBaoTriChuTro',
       align: 'right',
@@ -1061,37 +1435,562 @@ export const AdminFinancialDashboard: React.FC<{
     },
   ];
 
+  // Nội dung Biểu đồ Phần 1: So sánh 1 khoản đang chọn (Theo tháng hoặc Theo phòng)
+  const renderSingleCategoryChart = () => {
+    if (categoryViewMode === 'THANG') {
+      if (categoryMonthlyChartData.length === 0) {
+        return <Empty description="Chưa có dữ liệu phát sinh theo tháng" />;
+      }
+
+      const hasAnyValue = categoryMonthlyChartData.some(
+        (d) => d.value > 0 || d.chuChiu > 0 || d.khachChiu > 0
+      );
+      if (!hasAnyValue) {
+        return <Empty description={`Chưa có phát sinh ${activeCategoryMeta.label.toLowerCase()} trong giai đoạn này`} />;
+      }
+
+      // Khi chỉ có 1 tháng: tự động vẽ cột bo tròn mảnh thay cho 1 chấm lẻ
+      if (categoryMonthlyChartData.length === 1) {
+        return (
+          <div>
+            <ResponsiveContainer width="100%" height={270}>
+              <BarChart data={categoryMonthlyChartData} margin={{ top: 14, right: 20, left: 0, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tickFormatter={formatShortVND}
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={56}
+                />
+                <RechartsTooltip content={<VndChartTooltip />} />
+                {selectedCategory === 'SUA_CHUA' ? (
+                  <>
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar
+                      dataKey="chuChiu"
+                      name="Chủ trọ chịu"
+                      fill="#f97316"
+                      barSize={34}
+                      radius={[8, 8, 0, 0]}
+                    />
+                    <Bar
+                      dataKey="khachChiu"
+                      name="Khách thuê chịu"
+                      fill="#2563eb"
+                      barSize={34}
+                      radius={[8, 8, 0, 0]}
+                    />
+                  </>
+                ) : (
+                  <Bar
+                    dataKey="value"
+                    name={activeCategoryMeta.label}
+                    fill={activeCategoryMeta.color}
+                    barSize={40}
+                    radius={[8, 8, 0, 0]}
+                  />
+                )}
+              </BarChart>
+            </ResponsiveContainer>
+            <div style={{ textAlign: 'center', fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+              Hiện mới có dữ liệu của 1 tháng — đường cong xu hướng sẽ tự hiển thị khi có từ 2 tháng trở lên.
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <ResponsiveContainer width="100%" height={285}>
+          <AreaChart data={categoryMonthlyChartData} margin={{ top: 14, right: 16, left: 0, bottom: 4 }}>
+            <defs>
+              <linearGradient id="catAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={activeCategoryMeta.color} stopOpacity={0.28} />
+                <stop offset="100%" stopColor={activeCategoryMeta.color} stopOpacity={0.02} />
+              </linearGradient>
+              <linearGradient id="catAreaRepairTenantGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#2563eb" stopOpacity={0.24} />
+                <stop offset="100%" stopColor="#2563eb" stopOpacity={0.02} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
+            <XAxis
+              dataKey="label"
+              tick={{ fontSize: 12, fill: '#64748b' }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              tickFormatter={formatShortVND}
+              tick={{ fontSize: 12, fill: '#64748b' }}
+              axisLine={false}
+              tickLine={false}
+              width={56}
+            />
+            <RechartsTooltip content={<VndChartTooltip />} />
+            {selectedCategory === 'SUA_CHUA' ? (
+              <>
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Area
+                  type="monotone"
+                  dataKey="chuChiu"
+                  name="Chủ trọ chịu"
+                  stroke="#f97316"
+                  strokeWidth={3}
+                  fill="url(#catAreaGrad)"
+                  dot={{ r: 3, fill: '#ffffff', stroke: '#f97316', strokeWidth: 2 }}
+                  activeDot={{ r: 5 }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="khachChiu"
+                  name="Khách thuê chịu"
+                  stroke="#2563eb"
+                  strokeWidth={3}
+                  fill="url(#catAreaRepairTenantGrad)"
+                  dot={{ r: 3, fill: '#ffffff', stroke: '#2563eb', strokeWidth: 2 }}
+                  activeDot={{ r: 5 }}
+                />
+              </>
+            ) : (
+              <Area
+                type="monotone"
+                dataKey="value"
+                name={activeCategoryMeta.label}
+                stroke={activeCategoryMeta.color}
+                strokeWidth={3}
+                fill="url(#catAreaGrad)"
+                dot={{ r: 3.5, fill: '#ffffff', stroke: activeCategoryMeta.color, strokeWidth: 2 }}
+                activeDot={{ r: 6 }}
+              />
+            )}
+          </AreaChart>
+        </ResponsiveContainer>
+      );
+    }
+
+    // Chế độ Theo phòng (cột bo tròn mảnh kiểu TailAdmin, sắp xếp từ cao xuống thấp)
+    const hasRoomValue = categoryRoomChartData.some(
+      (r) => r.value > 0 || r.chuChiu > 0 || r.khachChiu > 0
+    );
+    if (categoryRoomChartData.length === 0 || !hasRoomValue) {
+      return (
+        <Empty
+          description={`Chưa có phòng nào phát sinh ${activeCategoryMeta.label.toLowerCase()} trong kỳ đang chọn`}
+        />
+      );
+    }
+
+    return (
+      <ResponsiveContainer width="100%" height={285}>
+        <BarChart data={categoryRoomChartData} margin={{ top: 14, right: 16, left: 0, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
+          <XAxis
+            dataKey="maPhong"
+            tick={{ fontSize: 12, fill: '#475569' }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tickFormatter={formatShortVND}
+            tick={{ fontSize: 12, fill: '#64748b' }}
+            axisLine={false}
+            tickLine={false}
+            width={56}
+          />
+          <RechartsTooltip content={<VndChartTooltip />} />
+          {selectedCategory === 'SUA_CHUA' ? (
+            <>
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar
+                dataKey="chuChiu"
+                name="Chủ trọ chịu"
+                fill="#f97316"
+                barSize={18}
+                radius={[6, 6, 0, 0]}
+              />
+              <Bar
+                dataKey="khachChiu"
+                name="Khách thuê chịu"
+                fill="#2563eb"
+                barSize={18}
+                radius={[6, 6, 0, 0]}
+              />
+            </>
+          ) : (
+            <Bar
+              dataKey="value"
+              name={activeCategoryMeta.label}
+              fill={activeCategoryMeta.color}
+              barSize={24}
+              radius={[8, 8, 0, 0]}
+            />
+          )}
+        </BarChart>
+      </ResponsiveContainer>
+    );
+  };
+
+  // Nội dung Biểu đồ Tổng hợp 2 đường cong mượt kiểu Hope UI
+  const renderSummaryTrendChart = () => {
+    if (monthlyRowsAsc.length === 0) {
+      return <Empty description="Chưa có dữ liệu hóa đơn trong kỳ đang lọc" />;
+    }
+
+    const isBilledMode = summaryMode === 'COLLECTED_VS_BILLED';
+
+    if (monthlyRowsAsc.length === 1) {
+      return (
+        <div>
+          <ResponsiveContainer width="100%" height={255}>
+            <BarChart data={monthlyRowsAsc} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+              <YAxis
+                tickFormatter={formatShortVND}
+                tick={{ fontSize: 12, fill: '#64748b' }}
+                axisLine={false}
+                tickLine={false}
+                width={56}
+              />
+              <RechartsTooltip content={<VndChartTooltip />} />
+              {isBilledMode ? (
+                <>
+                  <Bar
+                    dataKey="tongPhaiThu"
+                    name="Tổng phải thu"
+                    fill="#2563eb"
+                    barSize={32}
+                    radius={[8, 8, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="daThu"
+                    name="Thực thu"
+                    fill="#10b981"
+                    barSize={32}
+                    radius={[8, 8, 0, 0]}
+                  />
+                </>
+              ) : (
+                <>
+                  <Bar
+                    dataKey="daThu"
+                    name="Thực thu"
+                    fill="#10b981"
+                    barSize={32}
+                    radius={[8, 8, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="chiBaoTriChuTro"
+                    name="Chi bảo trì (Chủ)"
+                    fill="#f97316"
+                    barSize={32}
+                    radius={[8, 8, 0, 0]}
+                  />
+                </>
+              )}
+            </BarChart>
+          </ResponsiveContainer>
+          <div style={{ textAlign: 'center', fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+            Đang có 1 kỳ tháng — biểu đồ đường sẽ tự nối mượt khi có thêm kỳ tiếp theo.
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <ResponsiveContainer width="100%" height={275}>
+        <AreaChart data={monthlyRowsAsc} margin={{ top: 12, right: 14, left: 0, bottom: 4 }}>
+          <defs>
+            <linearGradient id="sumBilledGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#2563eb" stopOpacity={0.25} />
+              <stop offset="100%" stopColor="#2563eb" stopOpacity={0.02} />
+            </linearGradient>
+            <linearGradient id="sumCollectedGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#10b981" stopOpacity={0.26} />
+              <stop offset="100%" stopColor="#10b981" stopOpacity={0.02} />
+            </linearGradient>
+            <linearGradient id="sumRepairGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#f97316" stopOpacity={0.25} />
+              <stop offset="100%" stopColor="#f97316" stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
+          <XAxis
+            dataKey="label"
+            tick={{ fontSize: 12, fill: '#64748b' }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tickFormatter={formatShortVND}
+            tick={{ fontSize: 12, fill: '#64748b' }}
+            axisLine={false}
+            tickLine={false}
+            width={56}
+          />
+          <RechartsTooltip content={<VndChartTooltip />} />
+          {isBilledMode ? (
+            <>
+              <Area
+                type="monotone"
+                dataKey="tongPhaiThu"
+                name="Tổng phải thu"
+                stroke="#2563eb"
+                strokeWidth={3}
+                fill="url(#sumBilledGrad)"
+                dot={{ r: 3, fill: '#ffffff', stroke: '#2563eb', strokeWidth: 2 }}
+                activeDot={{ r: 5 }}
+              />
+              <Area
+                type="monotone"
+                dataKey="daThu"
+                name="Thực thu"
+                stroke="#10b981"
+                strokeWidth={3}
+                fill="url(#sumCollectedGrad)"
+                dot={{ r: 3, fill: '#ffffff', stroke: '#10b981', strokeWidth: 2 }}
+                activeDot={{ r: 5 }}
+              />
+            </>
+          ) : (
+            <>
+              <Area
+                type="monotone"
+                dataKey="daThu"
+                name="Thực thu"
+                stroke="#10b981"
+                strokeWidth={3}
+                fill="url(#sumCollectedGrad)"
+                dot={{ r: 3, fill: '#ffffff', stroke: '#10b981', strokeWidth: 2 }}
+                activeDot={{ r: 5 }}
+              />
+              <Area
+                type="monotone"
+                dataKey="chiBaoTriChuTro"
+                name="Chi bảo trì (Chủ)"
+                stroke="#f97316"
+                strokeWidth={3}
+                fill="url(#sumRepairGrad)"
+                dot={{ r: 3, fill: '#ffffff', stroke: '#f97316', strokeWidth: 2 }}
+                activeDot={{ r: 5 }}
+              />
+            </>
+          )}
+        </AreaChart>
+      </ResponsiveContainer>
+    );
+  };
+
+  // Nội dung Xếp hạng ngang kiểu Flowbite + FreeDash
+  const renderRankingList = () => {
+    if (rankingTab === 'TOP_PAID') {
+      const items = topPaidRooms.slice(0, 6);
+      if (items.length === 0) {
+        return <Empty description="Chưa có dữ liệu thu tiền theo phòng" />;
+      }
+      const maxVal = Math.max(...items.map((r) => Math.max(r.daThu, r.tongPhaiThu)), 1);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {items.map((r, idx) => {
+            const pctOfMax = Math.round((r.daThu / maxVal) * 100);
+            const rate =
+              r.tongPhaiThu > 0 ? Math.round((r.daThu / r.tongPhaiThu) * 100) : 0;
+            return (
+              <div key={r.phongId}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 4,
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 22,
+                        height: 22,
+                        borderRadius: 6,
+                        background: idx === 0 ? '#eff6ff' : '#f1f5f9',
+                        color: idx === 0 ? '#1d4ed8' : '#64748b',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <strong style={{ color: '#0f172a', fontSize: 13 }}>{r.maPhong}</strong>
+                    <span style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {r.tenKhu}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <strong style={{ color: '#0f172a', fontSize: 13 }}>{formatVND(r.daThu)}</strong>
+                    <Tag
+                      color={r.conNo > 0 ? 'warning' : 'success'}
+                      style={{ margin: 0, fontSize: 11, borderRadius: 999 }}
+                    >
+                      {rate}%
+                    </Tag>
+                  </div>
+                </div>
+                <Progress
+                  percent={pctOfMax}
+                  showInfo={false}
+                  size="small"
+                  strokeColor={r.conNo > 0 ? '#f59e0b' : '#2563eb'}
+                  trailColor="#f1f5f9"
+                />
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (rankingTab === 'DEBT') {
+      const items = debtRooms.slice(0, 6);
+      if (items.length === 0) {
+        return (
+          <div style={{ padding: '28px 0', textAlign: 'center' }}>
+            <CheckCircleOutlined style={{ fontSize: 32, color: '#10b981', marginBottom: 8 }} />
+            <div style={{ fontWeight: 600, color: '#0f172a', fontSize: 14 }}>
+              Tuyệt vời! Không có phòng nào còn nợ trong kỳ
+            </div>
+            <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+              Tất cả hóa đơn đang lọc đều đã hoàn tất thanh toán.
+            </div>
+          </div>
+        );
+      }
+      const maxDebt = Math.max(...items.map((r) => r.conNo), 1);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {items.map((r) => {
+            const barPct = Math.round((r.conNo / maxDebt) * 100);
+            const shareDebt =
+              kpi.totalDebt > 0 ? Math.round((r.conNo / kpi.totalDebt) * 1000) / 10 : 0;
+            return (
+              <div key={r.phongId}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: 4,
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ color: '#0f172a', fontSize: 13 }}>{r.maPhong}</strong>
+                    <span style={{ fontSize: 12, color: '#64748b' }}>{r.tenKhu}</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ color: '#dc2626', fontSize: 13 }}>{formatVND(r.conNo)}</strong>
+                    <span style={{ fontSize: 11, color: '#64748b' }}>({shareDebt}% nợ)</span>
+                  </div>
+                </div>
+                <Progress
+                  percent={barPct}
+                  showInfo={false}
+                  size="small"
+                  strokeColor="#ef4444"
+                  trailColor="#fee2e2"
+                />
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    // BY_KHU
+    if (khuChartData.length === 0) {
+      return <Empty description="Chưa có dữ liệu khu nhà" />;
+    }
+    const maxKhu = Math.max(...khuChartData.map((k) => Math.max(k.daThu, k.tongPhaiThu)), 1);
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {khuChartData.map((k) => {
+          const barPct = Math.round((k.daThu / maxKhu) * 100);
+          const collectPct =
+            k.tongPhaiThu > 0 ? Math.round((k.daThu / k.tongPhaiThu) * 100) : 0;
+          return (
+            <div key={k.tenKhu}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 5,
+                  gap: 8,
+                }}
+              >
+                <div>
+                  <strong style={{ color: '#0f172a', fontSize: 13 }}>{k.tenKhu}</strong>
+                  <span style={{ fontSize: 12, color: '#64748b', marginLeft: 8 }}>
+                    {k.occupiedRooms}/{k.totalRooms} phòng ở
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <strong style={{ color: '#059669', fontSize: 13 }}>{formatVND(k.daThu)}</strong>
+                  <Tag color={collectPct >= 85 ? 'success' : 'processing'} style={{ margin: 0, fontSize: 11 }}>
+                    Thu {collectPct}%
+                  </Tag>
+                </div>
+              </div>
+              <Progress
+                percent={barPct}
+                showInfo={false}
+                size="small"
+                strokeColor="#10b981"
+                trailColor="#f1f5f9"
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <div>
-      {/* Header & Thanh lọc đồng bộ */}
+      {/* Header gọn + Bộ lọc đồng bộ */}
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: 16,
-          marginBottom: 20,
+          gap: 14,
+          marginBottom: 18,
         }}
       >
         <div>
-          <h2 style={{ margin: 0, color: '#0f172a', fontSize: 22 }}>
-            Tổng Quan Tài Chính & Vận Hành Nhà Trọ
+          <h2 style={{ margin: 0, color: '#0f172a', fontSize: 22, fontWeight: 700 }}>
+            Tổng Quan Nhà Trọ
           </h2>
-          <p style={{ margin: '4px 0 0 0', color: '#64748b', fontSize: 13 }}>
-            Theo dõi đầy đủ doanh thu phát sinh, thực thu, công nợ, chi phí bảo trì và dòng tiền ròng từ dữ liệu thực tế
+          <p style={{ margin: '3px 0 0 0', color: '#64748b', fontSize: 13 }}>
+            Phân tích từng khoản thu chi trước, sau đó tổng hợp dòng tiền và tỷ lệ thu toàn khu
           </p>
         </div>
 
         <Space wrap size={10}>
           <Select
-            style={{ width: 190 }}
+            style={{ width: 175 }}
             value={periodFilter}
             onChange={(val) => setPeriodFilter(val)}
             options={periodOptions}
           />
           <Select
-            style={{ width: 170 }}
+            style={{ width: 165 }}
             value={khuFilter}
             onChange={(val) => setKhuFilter(val)}
             options={[
@@ -1099,8 +1998,21 @@ export const AdminFinancialDashboard: React.FC<{
               ...khuOptions.map((k) => ({ value: k, label: k })),
             ]}
           />
-          <Button icon={<DownloadOutlined />} onClick={handleExportCSV} disabled={monthlyTableDesc.length === 0}>
-            Xuất báo cáo CSV
+          <Tooltip title="Quét ngay hóa đơn quá hạn & hợp đồng sắp/đã hết hạn (tương đương tác vụ chạy tự động 08:00 mỗi ngày)">
+            <Button
+              icon={<SyncOutlined spin={automationLoading} />}
+              loading={automationLoading}
+              onClick={handleRunAutomation}
+            >
+              Quét tự động
+            </Button>
+          </Tooltip>
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={handleExportCSV}
+            disabled={monthlyTableDesc.length === 0}
+          >
+            Xuất CSV
           </Button>
         </Space>
       </div>
@@ -1108,12 +2020,11 @@ export const AdminFinancialDashboard: React.FC<{
       {/* Cảnh báo hợp đồng sắp/đã hết hạn */}
       {attentionContracts.length > 0 && (
         <Alert
-          message={`Có ${attentionContracts.length} hợp đồng cần xử lý gia hạn hoặc thanh lý`}
-          description="Kiểm tra các hợp đồng sắp hết hạn hoặc đã quá hạn chưa làm thủ tục hoàn cọc để cập nhật kịp thời."
+          message={`Có ${attentionContracts.length} hợp đồng sắp hết hạn hoặc đã quá hạn chưa thanh lý`}
           type="warning"
           showIcon
           icon={<WarningOutlined />}
-          style={{ marginBottom: 20, borderRadius: 12 }}
+          style={{ marginBottom: 18, borderRadius: 12 }}
           action={
             <Button size="small" type="primary" ghost onClick={() => navigate('/hop-dong')}>
               Xử lý ngay
@@ -1122,660 +2033,986 @@ export const AdminFinancialDashboard: React.FC<{
         />
       )}
 
-      {/* Tầng 2: 6 Thẻ KPI Tài chính & Vận hành */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-        {/* KPI 1: Tổng doanh thu phát sinh */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
-            style={{
-              borderRadius: 14,
-              borderTop: '4px solid #2563eb',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              height: '100%',
-            }}
-          >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  TỔNG DOANH THU PHÁT SINH (PHẢI THU)
+      {/* Thanh chuyển 2 Tab chính gọn kiểu Pill */}
+      <div style={{ marginBottom: 20 }}>
+        <Segmented
+          size="large"
+          value={activeMainTab}
+          onChange={(val) => setActiveMainTab(val as 'TAI_CHINH' | 'VAN_HANH')}
+          options={[
+            {
+              value: 'TAI_CHINH',
+              label: (
+                <span style={{ fontWeight: 600, padding: '0 6px' }}>
+                  <DollarOutlined style={{ marginRight: 6 }} />
+                  Tài chính
                 </span>
-              }
-              value={kpi.totalBilled}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{ color: '#1d4ed8', fontWeight: 700, fontSize: 24 }}
-              prefix={<DollarOutlined />}
-            />
-            <div
-              style={{
-                marginTop: 10,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                fontSize: 12,
-                color: '#64748b',
-              }}
-            >
-              <span>Từ {scopedInvoices.length} hóa đơn hợp lệ</span>
-              {kpi.prevMonthBilledDelta != null ? (
-                <Tag color={kpi.prevMonthBilledDelta >= 0 ? 'success' : 'error'} style={{ margin: 0 }}>
-                  {kpi.prevMonthBilledDelta >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}{' '}
-                  {Math.abs(kpi.prevMonthBilledDelta)}% so với tháng trước
-                </Tag>
-              ) : (
-                <span>Dự kiến/tháng: {formatShortVND(kpi.estimatedMonthlyRent)}</span>
-              )}
-            </div>
-          </Card>
-        </Col>
+              ),
+            },
+            {
+              value: 'VAN_HANH',
+              label: (
+                <span style={{ fontWeight: 600, padding: '0 6px' }}>
+                  <HomeOutlined style={{ marginRight: 6 }} />
+                  Vận hành & Phòng trọ ({kpi.occupiedRooms}/{kpi.totalRooms})
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
 
-        {/* KPI 2: Thực thu */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
+      {activeMainTab === 'TAI_CHINH' ? (
+        <div>
+          {/* ===============================================================
+              PHẦN 1: PHÂN TÁCH TỪNG KHOẢN TIỀN & SO SÁNH RIÊNG
+              =============================================================== */}
+          <div
             style={{
-              borderRadius: 14,
-              borderTop: '4px solid #059669',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              height: '100%',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              marginBottom: 12,
             }}
           >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  THỰC THU (TIỀN ĐÃ VÀO TÚI)
-                </span>
-              }
-              value={kpi.totalCollected}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{ color: '#059669', fontWeight: 700, fontSize: 24 }}
-              prefix={<CheckCircleOutlined />}
-            />
-            <Progress
-              percent={kpi.collectionRate}
-              size="small"
-              strokeColor="#059669"
-              style={{ marginTop: 6, marginBottom: 4 }}
-            />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#64748b' }}>
-              <span>CK: {formatShortVND(kpi.bankPaid)}</span>
-              <span>Tiền mặt: {formatShortVND(kpi.cashPaid)}</span>
-            </div>
-          </Card>
-        </Col>
-
-        {/* KPI 3: Tổng công nợ */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
-            onClick={() => navigate('/cong-no')}
-            style={{
-              borderRadius: 14,
-              borderTop: '4px solid #dc2626',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              cursor: 'pointer',
-              height: '100%',
-            }}
-          >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  TỔNG CÔNG NỢ CHƯA THU
-                </span>
-              }
-              value={kpi.totalDebt}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{ color: '#dc2626', fontWeight: 700, fontSize: 24 }}
-              prefix={<WarningOutlined />}
-            />
-            <div
-              style={{
-                marginTop: 10,
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                color: '#dc2626',
-              }}
-            >
-              <span>
-                {kpi.debtCount} hóa đơn nợ {kpi.overdueCount > 0 ? `(${kpi.overdueCount} quá hạn)` : ''}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                Phần 1
               </span>
-              <span style={{ fontWeight: 600 }}>Xem công nợ →</span>
+              <strong style={{ fontSize: 15, color: '#0f172a' }}>
+                Từng khoản tiền & So sánh riêng
+              </strong>
             </div>
-          </Card>
-        </Col>
+            <span style={{ fontSize: 12, color: '#64748b' }}>
+              Bấm chọn 1 thẻ bên dưới để phóng to biểu đồ riêng của khoản đó
+            </span>
+          </div>
 
-        {/* KPI 4: Chi phí bảo trì (Chủ trọ chi) */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
-            onClick={() => navigate('/sua-chua')}
+          {/* 5 Thẻ Khoản Tiền (kiểu FreeDash + TailAdmin) */}
+          <div
             style={{
-              borderRadius: 14,
-              borderTop: '4px solid #ea580c',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              cursor: 'pointer',
-              height: '100%',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
+              gap: 14,
+              marginBottom: 18,
             }}
           >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  CHI PHÍ BẢO TRÌ (CHỦ TRỌ CHI)
-                </span>
-              }
-              value={kpi.landlordRepairCost}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{ color: '#ea580c', fontWeight: 700, fontSize: 24 }}
-              prefix={<ToolOutlined />}
-            />
-            <div
-              style={{
-                marginTop: 10,
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                color: '#64748b',
-              }}
-            >
-              <span>{kpi.landlordRepairCount} phiếu chủ trọ chịu</span>
-              <span style={{ color: '#b45309' }}>
-                Khách chịu: {formatVND(kpi.tenantRepairReported)}
-              </span>
-            </div>
-          </Card>
-        </Col>
+            {categoryCards.map((cat) => {
+              const isSelected = cat.key === selectedCategory;
+              return (
+                <div
+                  key={cat.key}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedCategory(cat.key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedCategory(cat.key);
+                    }
+                  }}
+                  style={{
+                    background: '#ffffff',
+                    borderRadius: 16,
+                    padding: '16px 18px',
+                    cursor: 'pointer',
+                    border: isSelected ? `2px solid ${cat.color}` : '1px solid #eef2f6',
+                    boxShadow: isSelected
+                      ? `0 8px 22px ${cat.ringColor}`
+                      : '0 2px 8px rgba(15, 23, 42, 0.03)',
+                    transition: 'all 0.2s ease',
+                    outline: 'none',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: 11,
+                        background: cat.tintBg,
+                        color: cat.color,
+                        fontSize: 18,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {cat.icon}
+                    </div>
 
-        {/* KPI 5: Dòng tiền ròng */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
-            style={{
-              borderRadius: 14,
-              borderTop: '4px solid #7c3aed',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              height: '100%',
-            }}
-          >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  DÒNG TIỀN RÒNG (THỰC THU − BẢO TRÌ){' '}
-                  <Tooltip title="Bằng Thực thu (tiền đã vào) trừ Chi phí bảo trì do Chủ trọ chi trả">
-                    <InfoCircleOutlined style={{ color: '#94a3b8' }} />
-                  </Tooltip>
-                </span>
-              }
-              value={kpi.netCashFlow}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{
-                color: kpi.netCashFlow >= 0 ? '#7c3aed' : '#dc2626',
-                fontWeight: 700,
-                fontSize: 24,
-              }}
-              prefix={<FundOutlined />}
-            />
-            <div
-              style={{
-                marginTop: 10,
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 12,
-                color: '#64748b',
-              }}
-            >
-              <span>Biên dòng tiền ròng:</span>
-              <Tag color="purple" style={{ margin: 0 }}>
-                {kpi.netMargin}% trên thực thu
-              </Tag>
-            </div>
-          </Card>
-        </Col>
-
-        {/* KPI 6: Quỹ tiền cọc & Tình trạng phòng */}
-        <Col xs={24} md={8}>
-          <Card
-            bordered={false}
-            onClick={() => navigate('/phong')}
-            style={{
-              borderRadius: 14,
-              borderTop: '4px solid #0891b2',
-              boxShadow: '0 2px 8px rgba(15,23,42,0.05)',
-              cursor: 'pointer',
-              height: '100%',
-            }}
-          >
-            <Statistic
-              title={
-                <span style={{ color: '#475569', fontWeight: 600, fontSize: 12 }}>
-                  QUỸ TIỀN CỌC ĐANG GIỮ ({kpi.occupancyRate}% LẤP ĐẦY)
-                </span>
-              }
-              value={kpi.activeDepositPool}
-              formatter={(v) => formatVND(Number(v))}
-              valueStyle={{ color: '#0e7490', fontWeight: 700, fontSize: 24 }}
-              prefix={<SafetyOutlined />}
-            />
-            <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <Tag color="blue" style={{ margin: 0 }}>
-                Thuê: {kpi.occupiedRooms}/{kpi.totalRooms}
-              </Tag>
-              <Tag color="green" style={{ margin: 0 }}>
-                Trống: {kpi.vacantRooms}
-              </Tag>
-              {kpi.reservedRooms > 0 && (
-                <Tag color="purple" style={{ margin: 0 }}>
-                  Đặt cọc: {kpi.reservedRooms}
-                </Tag>
-              )}
-              {kpi.repairingRooms > 0 && (
-                <Tag color="orange" style={{ margin: 0 }}>
-                  Bảo trì: {kpi.repairingRooms}
-                </Tag>
-              )}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      {/* Tầng 3: 4 Biểu đồ phân tích tài chính (Recharts) */}
-      <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-        {/* Biểu đồ 1: Xu hướng Thu - Chi - Công nợ theo tháng */}
-        <Col xs={24} xl={15}>
-          <Card
-            bordered={false}
-            style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(15,23,42,0.05)', height: '100%' }}
-            title={
-              <div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                  Xu Hướng Thu – Chi – Công Nợ Theo Tháng
-                </div>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>
-                  So sánh tổng phải thu, thực thu, công nợ tồn đọng, chi bảo trì chủ trọ và dòng tiền ròng
-                </div>
-              </div>
-            }
-          >
-            {monthlyRowsAsc.length === 0 ? (
-              <Empty description="Chưa có dữ liệu hóa đơn / bảo trì trong phạm vi đã chọn" />
-            ) : (
-              <div style={{ width: '100%', height: 310 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={monthlyRowsAsc} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fill: '#475569', fontSize: 12 }} />
-                    <YAxis tickFormatter={formatShortVND} tick={{ fill: '#64748b', fontSize: 11 }} width={58} />
-                    <RechartsTooltip content={<VndChartTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="tongPhaiThu" name="Tổng phải thu" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="daThu" name="Thực thu" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="conNo" name="Còn nợ" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={32} />
-                    <Bar dataKey="chiBaoTriChuTro" name="Chi bảo trì (Chủ trọ)" fill="#f97316" radius={[4, 4, 0, 0]} maxBarSize={32} />
-                    <Line
-                      type="monotone"
-                      dataKey="dongTienRong"
-                      name="Dòng tiền ròng"
-                      stroke="#7c3aed"
-                      strokeWidth={2.5}
-                      dot={{ r: 4, fill: '#7c3aed' }}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </Card>
-        </Col>
-
-        {/* Biểu đồ 2: Cơ cấu 5 khoản thu (Donut) */}
-        <Col xs={24} xl={9}>
-          <Card
-            bordered={false}
-            style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(15,23,42,0.05)', height: '100%' }}
-            title={
-              <div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>Cơ Cấu 5 Khoản Thu</div>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>
-                  Tỷ trọng Tiền phòng, Điện, Nước, Dịch vụ & Sửa chữa khách chịu
-                </div>
-              </div>
-            }
-          >
-            {totalBreakdown <= 0 ? (
-              <Empty description="Chưa có dữ liệu doanh thu trong kỳ đã chọn" />
-            ) : (
-              <div>
-                <div style={{ width: '100%', height: 195 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={revenueBreakdownData.filter((d) => d.value > 0)}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={52}
-                        outerRadius={80}
-                        paddingAngle={2}
-                      >
-                        {revenueBreakdownData
-                          .filter((d) => d.value > 0)
-                          .map((entry) => (
-                            <Cell key={entry.name} fill={entry.color} />
-                          ))}
-                      </Pie>
-                      <RechartsTooltip content={<PieVndTooltip total={totalBreakdown} />} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-
-                <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {revenueBreakdownData.map((item) => {
-                    const pct = totalBreakdown > 0 ? ((item.value / totalBreakdown) * 100).toFixed(1) : '0.0';
-                    return (
-                      <div
-                        key={item.name}
+                    {cat.delta != null ? (
+                      <span
                         style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          fontSize: 12,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background: cat.delta >= 0 ? '#dcfce7' : '#fee2e2',
+                          color: cat.delta >= 0 ? '#15803d' : '#dc2626',
                         }}
                       >
-                        <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#334155' }}>
-                          <span
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: 3,
-                              background: item.color,
-                              display: 'inline-block',
-                            }}
-                          />
-                          {item.name}
-                        </span>
-                        <span>
-                          <strong style={{ color: '#0f172a' }}>{formatVND(item.value)}</strong>{' '}
-                          <span style={{ color: '#64748b' }}>({pct}%)</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </Card>
-        </Col>
+                        {cat.delta >= 0 ? <ArrowUpOutlined /> : <ArrowDownOutlined />}{' '}
+                        {Math.abs(cat.delta)}%
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          background: isSelected ? cat.tintBg : '#f8fafc',
+                          color: isSelected ? cat.color : '#64748b',
+                        }}
+                      >
+                        {cat.badgeText}
+                      </span>
+                    )}
+                  </div>
 
-        {/* Biểu đồ 3: Chi tiết 5 khoản thu qua từng tháng (Cột chồng) */}
-        <Col xs={24} xl={12}>
-          <Card
-            bordered={false}
-            style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(15,23,42,0.05)', height: '100%' }}
-            title={
+                  <div style={{ fontSize: 13, color: '#64748b', fontWeight: 500 }}>{cat.label}</div>
+                  <div
+                    style={{
+                      fontSize: 20,
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      marginTop: 2,
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {formatVND(cat.amount)}
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 11,
+                      color: '#64748b',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {cat.subtext}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Biểu đồ so sánh 1 khoản đang chọn */}
+          <Card bordered={false} style={{ ...cardSurfaceStyle, marginBottom: 26 }}>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                marginBottom: 14,
+              }}
+            >
               <div>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>
-                  So Sánh Mức Chi Tiêu Từng Khoản Theo Tháng
-                </div>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>
-                  Phân tách mức tăng/giảm của Tiền phòng, Điện, Nước, Dịch vụ và Phí sửa chữa
-                </div>
-              </div>
-            }
-          >
-            {monthlyRowsAsc.length === 0 ? (
-              <Empty description="Chưa có dữ liệu hóa đơn theo tháng" />
-            ) : (
-              <div style={{ width: '100%', height: 300 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={monthlyRowsAsc} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fill: '#475569', fontSize: 12 }} />
-                    <YAxis tickFormatter={formatShortVND} tick={{ fill: '#64748b', fontSize: 11 }} width={58} />
-                    <RechartsTooltip content={<VndChartTooltip />} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="tienPhong" name="Tiền phòng" stackId="rev" fill="#2563eb" maxBarSize={44} />
-                    <Bar dataKey="tienDien" name="Tiền điện" stackId="rev" fill="#f59e0b" maxBarSize={44} />
-                    <Bar dataKey="tienNuoc" name="Tiền nước" stackId="rev" fill="#06b6d4" maxBarSize={44} />
-                    <Bar dataKey="tienDichVu" name="Tiền dịch vụ" stackId="rev" fill="#8b5cf6" maxBarSize={44} />
-                    <Bar
-                      dataKey="tienSuaChuaKhach"
-                      name="Sửa chữa (Khách)"
-                      stackId="rev"
-                      fill="#f97316"
-                      radius={[4, 4, 0, 0]}
-                      maxBarSize={44}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0f172a' }}>
+                    {formatVND(activeCategoryMeta.amount)}
+                  </span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '3px 10px',
+                      borderRadius: 999,
+                      background: activeCategoryMeta.tintBg,
+                      color: activeCategoryMeta.color,
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: activeCategoryMeta.color,
+                      }}
                     />
-                  </BarChart>
-                </ResponsiveContainer>
+                    {activeCategoryMeta.label}
+                  </span>
+                </div>
+                <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
+                  {categoryViewMode === 'THANG'
+                    ? activeTrendYear != null
+                      ? `Xu hướng ${activeCategoryMeta.label.toLowerCase()} qua các tháng năm ${activeTrendYear}`
+                      : `Xu hướng ${activeCategoryMeta.label.toLowerCase()} theo từng tháng`
+                    : `So sánh ${activeCategoryMeta.label.toLowerCase()} giữa các phòng (từ cao đến thấp)`}
+                  {selectedCategory === 'SUA_CHUA' && kpi.tenantRepairPending > 0 && (
+                    <span style={{ color: '#ea580c', marginLeft: 8 }}>
+                      • Khách chịu chưa lên hóa đơn: {formatVND(kpi.tenantRepairPending)}
+                    </span>
+                  )}
+                </div>
               </div>
-            )}
-          </Card>
-        </Col>
 
-        {/* Biểu đồ 4: So sánh đa chiều (Theo phòng / Theo khu nhà / Thu & Sửa chữa) */}
-        <Col xs={24} xl={12}>
-          <Card
-            bordered={false}
-            style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(15,23,42,0.05)', height: '100%' }}
-            title={<span style={{ fontWeight: 700, color: '#0f172a' }}>So Sánh Đa Chiều</span>}
-            extra={
               <Segmented
-                size="small"
-                value={compareMode}
-                onChange={(val) => setCompareMode(val as 'PHONG' | 'KHU' | 'KENH_THU')}
+                value={categoryViewMode}
+                onChange={(val) => setCategoryViewMode(val as 'THANG' | 'PHONG')}
                 options={[
-                  { label: 'Theo phòng', value: 'PHONG' },
-                  { label: 'Theo khu', value: 'KHU' },
-                  { label: 'Thu & Sửa chữa', value: 'KENH_THU' },
+                  { value: 'THANG', label: 'Theo tháng' },
+                  { value: 'PHONG', label: 'Theo phòng' },
                 ]}
               />
-            }
-          >
-            {compareMode === 'PHONG' &&
-              (roomChartData.length === 0 ? (
-                <Empty description="Chưa có dữ liệu tài chính theo phòng" />
-              ) : (
-                <div style={{ width: '100%', height: 300 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={roomChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                      <XAxis dataKey="maPhong" tick={{ fill: '#475569', fontSize: 12 }} />
-                      <YAxis tickFormatter={formatShortVND} tick={{ fill: '#64748b', fontSize: 11 }} width={58} />
-                      <RechartsTooltip content={<VndChartTooltip />} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                      <Bar dataKey="daThu" name="Đã thu" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                      <Bar dataKey="conNo" name="Còn nợ" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                      <Bar dataKey="chiBaoTriChuTro" name="Chi bảo trì (Chủ trọ)" fill="#f97316" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              ))}
+            </div>
 
-            {compareMode === 'KHU' &&
-              (khuChartData.length === 0 ? (
-                <Empty description="Chưa có dữ liệu theo khu nhà" />
-              ) : (
-                <div>
-                  <div style={{ width: '100%', height: 225 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={khuChartData} margin={{ top: 10, right: 16, left: 4, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                        <XAxis dataKey="tenKhu" tick={{ fill: '#475569', fontSize: 12 }} />
-                        <YAxis tickFormatter={formatShortVND} tick={{ fill: '#64748b', fontSize: 11 }} width={58} />
-                        <RechartsTooltip content={<VndChartTooltip />} />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="tongPhaiThu" name="Tổng phải thu" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                        <Bar dataKey="daThu" name="Đã thu" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                        <Bar dataKey="conNo" name="Còn nợ" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={36} />
-                      </BarChart>
-                    </ResponsiveContainer>
+            {renderSingleCategoryChart()}
+          </Card>
+
+          {/* ===============================================================
+              PHẦN 2: TỔNG HỢP CHỐT SỔ TOÀN KHU
+              =============================================================== */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  background: '#ecfdf5',
+                  color: '#047857',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                Phần 2
+              </span>
+              <strong style={{ fontSize: 15, color: '#0f172a' }}>Tổng hợp chốt sổ toàn khu</strong>
+            </div>
+            <span style={{ fontSize: 12, color: '#64748b' }}>
+              Tổng từ {scopedInvoices.length} hóa đơn hợp lệ • Quỹ cọc tách riêng
+            </span>
+          </div>
+
+          {/* Hàng A Tổng hợp: Biểu đồ 2 đường cong mượt Hope UI + Gauge bán nguyệt TailAdmin */}
+          <Row gutter={[18, 18]} style={{ marginBottom: 18 }}>
+            <Col xs={24} lg={15}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    marginBottom: 12,
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 22, fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>
+                      {summaryMode === 'COLLECTED_VS_BILLED'
+                        ? formatVND(kpi.totalCollected)
+                        : formatVND(kpi.netCashFlow)}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
+                      {summaryMode === 'COLLECTED_VS_BILLED'
+                        ? `Thực thu trong kỳ • Tổng phải thu ${formatShortVND(kpi.totalBilled)}`
+                        : `Thực nhận sau chi bảo trì • Biên dòng tiền ${kpi.netMargin}%`}
+                    </div>
                   </div>
-                  <Row gutter={[12, 12]} style={{ marginTop: 8 }}>
-                    {khuChartData.map((k) => {
-                      const fillPct = k.totalRooms > 0 ? Math.round((k.occupiedRooms / k.totalRooms) * 100) : 0;
-                      return (
-                        <Col span={12} key={k.tenKhu}>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 12, color: '#475569' }}>
+                      {summaryMode === 'COLLECTED_VS_BILLED' ? (
+                        <>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#2563eb' }} />
+                            Phải thu
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
+                            Thực thu
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
+                            Thực thu
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#f97316' }} />
+                            Chi bảo trì (Chủ)
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <Segmented
+                      size="small"
+                      value={summaryMode}
+                      onChange={(val) =>
+                        setSummaryMode(val as 'COLLECTED_VS_BILLED' | 'NET_CASHFLOW')
+                      }
+                      options={[
+                        { value: 'COLLECTED_VS_BILLED', label: 'Phải thu vs Thực thu' },
+                        { value: 'NET_CASHFLOW', label: 'Dòng tiền ròng' },
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                {renderSummaryTrendChart()}
+              </Card>
+            </Col>
+
+            {/* Cột phải: Đồng hồ bán nguyệt Tỷ lệ thu tiền kiểu TailAdmin */}
+            <Col xs={24} lg={9}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                  <div>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                      Tỷ lệ thu tiền
+                    </div>
+                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                      Tổng hợp tiến độ thanh toán hóa đơn
+                    </div>
+                  </div>
+                  <Tooltip title="Tỷ lệ = Thực thu / Tổng phải thu trên các hóa đơn hợp lệ">
+                    <InfoCircleOutlined style={{ color: '#94a3b8' }} />
+                  </Tooltip>
+                </div>
+
+                <CollectionSemiGauge
+                  percent={kpi.collectionRate}
+                  hasInvoices={scopedInvoices.length > 0}
+                />
+
+                <div
+                  style={{
+                    textAlign: 'center',
+                    fontSize: 12,
+                    color: '#64748b',
+                    marginBottom: 14,
+                  }}
+                >
+                  CK: <strong style={{ color: '#0f172a' }}>{formatShortVND(kpi.bankPaid)}</strong>
+                  {' • '}
+                  Tiền mặt: <strong style={{ color: '#0f172a' }}>{formatShortVND(kpi.cashPaid)}</strong>
+                </div>
+
+                {/* 3 số chốt kiểu TailAdmin chia vạch dọc */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    borderTop: '1px solid #eef2f6',
+                    borderBottom: '1px solid #eef2f6',
+                    padding: '12px 0',
+                    marginBottom: 12,
+                    textAlign: 'center',
+                  }}
+                >
+                  <Tooltip title={formatVND(kpi.totalBilled)}>
+                    <div style={{ padding: '0 6px' }}>
+                      <div style={{ fontSize: 11, color: '#64748b' }}>Phải thu</div>
+                      <div style={{ fontSize: 15, fontWeight: 700, color: '#1d4ed8', marginTop: 3 }}>
+                        {formatShortVND(kpi.totalBilled)}
+                      </div>
+                    </div>
+                  </Tooltip>
+
+                  <Tooltip title={formatVND(kpi.totalDebt)}>
+                    <div
+                      style={{
+                        padding: '0 6px',
+                        borderLeft: '1px solid #eef2f6',
+                        borderRight: '1px solid #eef2f6',
+                      }}
+                    >
+                      <div style={{ fontSize: 11, color: '#64748b' }}>Còn nợ</div>
+                      <div
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: kpi.totalDebt > 0 ? '#dc2626' : '#64748b',
+                          marginTop: 3,
+                        }}
+                      >
+                        {formatShortVND(kpi.totalDebt)}
+                      </div>
+                    </div>
+                  </Tooltip>
+
+                  <Tooltip
+                    title={`Thực thu (${formatVND(kpi.totalCollected)}) − Chi bảo trì chủ trọ (${formatVND(
+                      kpi.landlordRepairCost
+                    )}) = ${formatVND(kpi.netCashFlow)}`}
+                  >
+                    <div style={{ padding: '0 6px' }}>
+                      <div style={{ fontSize: 11, color: '#64748b' }}>Thực nhận ròng</div>
+                      <div
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: kpi.netCashFlow >= 0 ? '#059669' : '#dc2626',
+                          marginTop: 3,
+                        }}
+                      >
+                        {formatShortVND(kpi.netCashFlow)}
+                      </div>
+                    </div>
+                  </Tooltip>
+                </div>
+
+                {/* Dòng nhỏ Quỹ cọc & Nút Thu nợ */}
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    fontSize: 12,
+                    color: '#475569',
+                  }}
+                >
+                  <Tooltip title="Tiền cọc hợp đồng đang hiệu lực (tách riêng, không tính vào doanh thu)">
+                    <span>
+                      <SafetyOutlined style={{ color: '#0284c7', marginRight: 5 }} />
+                      Quỹ cọc giữ hộ: <strong>{formatVND(kpi.activeDepositPool)}</strong>
+                    </span>
+                  </Tooltip>
+
+                  {kpi.totalDebt > 0 && (
+                    <Button
+                      type="link"
+                      size="small"
+                      style={{ padding: 0, fontWeight: 600 }}
+                      onClick={() => navigate('/cong-no')}
+                    >
+                      Thu nợ ({kpi.debtCount} HĐ) <ArrowRightOutlined />
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            </Col>
+          </Row>
+
+          {/* Hàng B Tổng hợp: Donut mỏng (FreeDash) + Xếp hạng Phòng/Khu (Flowbite + FreeDash) */}
+          <Row gutter={[18, 18]}>
+            <Col xs={24} lg={10}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ marginBottom: 8 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                    Cơ cấu 5 khoản thu
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    Tỷ trọng từng khoản cấu thành hóa đơn
+                  </div>
+                </div>
+
+                {totalBreakdown > 0 ? (
+                  <>
+                    <div style={{ position: 'relative', height: 210 }}>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={revenueBreakdownData.filter((d) => d.value > 0)}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={64}
+                            outerRadius={86}
+                            paddingAngle={3}
+                            stroke="none"
+                          >
+                            {revenueBreakdownData
+                              .filter((d) => d.value > 0)
+                              .map((entry, idx) => (
+                                <Cell key={idx} fill={entry.color} />
+                              ))}
+                          </Pie>
+                          <RechartsTooltip content={<PieVndTooltip total={totalBreakdown} />} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        <div style={{ fontSize: 18, fontWeight: 800, color: '#0f172a' }}>
+                          {formatShortVND(totalBreakdown)}
+                        </div>
+                        <div style={{ fontSize: 11, color: '#64748b' }}>Tổng phải thu</div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                        marginTop: 8,
+                      }}
+                    >
+                      {revenueBreakdownData.map((item) => {
+                        const pct =
+                          totalBreakdown > 0
+                            ? Math.round((item.value / totalBreakdown) * 1000) / 10
+                            : 0;
+                        return (
                           <div
+                            key={item.name}
                             style={{
-                              padding: '8px 12px',
-                              borderRadius: 8,
-                              background: '#f8fafc',
-                              border: '1px solid #e2e8f0',
-                              fontSize: 12,
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              fontSize: 13,
                             }}
                           >
-                            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                              <strong>{k.tenKhu}</strong>
-                              <span style={{ color: '#2563eb', fontWeight: 600 }}>
-                                {k.occupiedRooms}/{k.totalRooms} phòng ({fillPct}%)
+                            <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#475569' }}>
+                              <span
+                                style={{
+                                  width: 9,
+                                  height: 9,
+                                  borderRadius: '50%',
+                                  background: item.color,
+                                }}
+                              />
+                              {item.name}
+                            </span>
+                            <span>
+                              <span style={{ fontSize: 12, color: '#94a3b8', marginRight: 8 }}>
+                                {pct}%
                               </span>
-                            </div>
+                              <strong style={{ color: '#0f172a' }}>{formatVND(item.value)}</strong>
+                            </span>
                           </div>
-                        </Col>
-                      );
-                    })}
-                  </Row>
-                </div>
-              ))}
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : (
+                  <Empty description="Chưa có doanh thu hóa đơn trong kỳ" />
+                )}
+              </Card>
+            </Col>
 
-            {compareMode === 'KENH_THU' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingTop: 4 }}>
-                {/* Kênh thanh toán */}
+            <Col xs={24} lg={14}>
+              <Card
+                bordered={false}
+                style={{
+                  ...cardSurfaceStyle,
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                }}
+                styles={{
+                  body: {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    flex: 1,
+                  },
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      marginBottom: 16,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                        Xếp hạng Phòng & Khu nhà
+                      </div>
+                      <div style={{ fontSize: 12, color: '#64748b' }}>
+                        Đối chiếu nhanh tình hình đóng tiền theo từng phòng
+                      </div>
+                    </div>
+
+                    <Segmented
+                      size="small"
+                      value={rankingTab}
+                      onChange={(val) => setRankingTab(val as 'TOP_PAID' | 'DEBT' | 'BY_KHU')}
+                      options={[
+                        { value: 'TOP_PAID', label: 'Top thu cao' },
+                        { value: 'DEBT', label: `Đang nợ (${debtRooms.length})` },
+                        { value: 'BY_KHU', label: 'Theo khu' },
+                      ]}
+                    />
+                  </div>
+
+                  {renderRankingList()}
+                </div>
+
                 <div
                   style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
+                    marginTop: 18,
+                    paddingTop: 12,
+                    borderTop: '1px solid #eef2f6',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <BankOutlined style={{ color: '#2563eb' }} /> Tỷ lệ hình thức thanh toán (Thực thu)
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
-                    <span>Chuyển khoản / VietQR</span>
-                    <strong style={{ color: '#2563eb' }}>{formatVND(kpi.bankPaid)}</strong>
-                  </div>
-                  <Progress
-                    percent={
-                      kpi.totalCollected > 0 ? Math.round((kpi.bankPaid / kpi.totalCollected) * 100) : 0
-                    }
-                    strokeColor="#2563eb"
-                    size="small"
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 8, marginBottom: 4 }}>
-                    <span>Tiền mặt</span>
-                    <strong style={{ color: '#059669' }}>{formatVND(kpi.cashPaid)}</strong>
-                  </div>
-                  <Progress
-                    percent={
-                      kpi.totalCollected > 0 ? Math.round((kpi.cashPaid / kpi.totalCollected) * 100) : 0
-                    }
-                    strokeColor="#059669"
-                    size="small"
-                  />
+                  <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                    {monthlyTableDesc.length} kỳ tháng • {roomComparisonRows.length} phòng trong phạm vi lọc
+                  </span>
+                  <Button
+                    type="primary"
+                    ghost
+                    icon={<TableOutlined />}
+                    onClick={() => setDetailModalOpen(true)}
+                  >
+                    Xem bảng đối chiếu chi tiết <ArrowRightOutlined />
+                  </Button>
                 </div>
+              </Card>
+            </Col>
+          </Row>
+        </div>
+      ) : (
+        /* ===============================================================
+           TAB 2: VẬN HÀNH & PHÒNG TRỌ
+           =============================================================== */
+        <div>
+          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
+            <Col xs={24} sm={12} lg={6}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TỔNG SỐ PHÒNG</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: '#0f172a', marginTop: 6 }}>
+                  {kpi.totalRooms} phòng
+                </div>
+                <Progress percent={kpi.occupancyRate} size="small" strokeColor="#2563eb" style={{ marginTop: 8 }} />
+                <div style={{ fontSize: 12, color: '#64748b' }}>Tỷ lệ lấp đầy: {kpi.occupancyRate}%</div>
+              </Card>
+            </Col>
 
-                {/* Cơ cấu chi phí sửa chữa */}
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: '#fff7ed',
-                    border: '1px solid #fed7aa',
-                  }}
-                >
-                  <div style={{ fontWeight: 700, color: '#9a3412', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <WalletOutlined /> Phân bổ chi phí sửa chữa ({formatVND(kpi.landlordRepairCost + kpi.tenantRepairReported)})
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
-                    <span>Chủ trọ tự chi (hao mòn / bảo trì)</span>
-                    <strong style={{ color: '#ea580c' }}>{formatVND(kpi.landlordRepairCost)}</strong>
-                  </div>
-                  <Progress
-                    percent={
-                      kpi.landlordRepairCost + kpi.tenantRepairReported > 0
-                        ? Math.round(
-                            (kpi.landlordRepairCost / (kpi.landlordRepairCost + kpi.tenantRepairReported)) *
-                              100
-                          )
-                        : 0
-                    }
-                    strokeColor="#ea580c"
-                    size="small"
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginTop: 8, marginBottom: 4 }}>
-                    <span>Khách thuê chịu (đã/chờ cộng HĐ)</span>
-                    <strong style={{ color: '#059669' }}>{formatVND(kpi.tenantRepairReported)}</strong>
-                  </div>
-                  <div style={{ fontSize: 12, color: '#9a3412', marginTop: 4 }}>
-                    Đã cộng hóa đơn trong kỳ: <strong>{formatVND(kpi.tienSuaChuaKhach)}</strong> • Chờ cộng hóa đơn tiếp theo:{' '}
-                    <strong>{formatVND(kpi.tenantRepairPending)}</strong>
-                  </div>
+            <Col xs={24} sm={12} lg={6}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>PHÒNG ĐANG THUÊ</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: '#2563eb', marginTop: 6 }}>
+                  {kpi.occupiedRooms} phòng
                 </div>
-              </div>
-            )}
+                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
+                  Đã cọc chờ nhận: <Tag color="purple">{kpi.reservedRooms} phòng</Tag>
+                </div>
+              </Card>
+            </Col>
+
+            <Col xs={24} sm={12} lg={6}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>PHÒNG ĐANG TRỐNG</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: '#10b981', marginTop: 6 }}>
+                  {kpi.vacantRooms} phòng
+                </div>
+                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
+                  Sẵn sàng đón khách vào ở ngay
+                </div>
+              </Card>
+            </Col>
+
+            <Col xs={24} sm={12} lg={6}>
+              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
+                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>ĐANG SỬA CHỮA / BẢO TRÌ</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: '#f97316', marginTop: 6 }}>
+                  {kpi.repairingRooms} phòng
+                </div>
+                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
+                  Cần nghiệm thu trước khi mở thuê
+                </div>
+              </Card>
+            </Col>
+          </Row>
+
+          <Card bordered={false} style={{ ...cardSurfaceStyle, marginBottom: 20 }} title="Thao Tác Nghiệp Vụ Nhanh">
+            <Row gutter={[16, 16]}>
+              <Col xs={12} sm={6}>
+                <Button
+                  block
+                  size="large"
+                  icon={<HomeOutlined style={{ color: '#2563eb' }} />}
+                  onClick={() => navigate('/phong')}
+                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
+                >
+                  Xem phòng trọ
+                </Button>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Button
+                  block
+                  size="large"
+                  icon={<WalletOutlined style={{ color: '#059669' }} />}
+                  onClick={() => navigate('/hoa-don')}
+                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
+                >
+                  Hóa đơn & Thu tiền
+                </Button>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Button
+                  block
+                  size="large"
+                  icon={<ThunderboltOutlined style={{ color: '#d97706' }} />}
+                  onClick={() => navigate('/dien-nuoc')}
+                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
+                >
+                  Ghi chỉ số điện nước
+                </Button>
+              </Col>
+              <Col xs={12} sm={6}>
+                <Button
+                  block
+                  size="large"
+                  icon={<ToolOutlined style={{ color: '#dc2626' }} />}
+                  onClick={() => navigate('/sua-chua')}
+                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
+                >
+                  Báo hỏng & Sửa chữa
+                </Button>
+              </Col>
+            </Row>
           </Card>
-        </Col>
-      </Row>
 
-      {/* Tầng 4: Bảng So sánh & Đối chiếu Chi tiết Thu - Chi */}
-      <Card
-        bordered={false}
-        style={{ borderRadius: 14, boxShadow: '0 2px 8px rgba(15,23,42,0.05)', marginBottom: 24 }}
-        title={<span style={{ fontWeight: 700, color: '#0f172a' }}>Bảng Đối Chiếu Chi Tiết Từng Mức Thu – Chi</span>}
+          <Card
+            bordered={false}
+            title={
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span>Sơ Đồ Trạng Thái Phòng Trọ Trực Quan</span>
+                <Space size="middle" wrap>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#10b981', marginRight: 4 }} />
+                    Trống
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#3b82f6', marginRight: 4 }} />
+                    Đang thuê
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#8b5cf6', marginRight: 4 }} />
+                    Đã đặt
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#f97316', marginRight: 4 }} />
+                    Sửa chữa
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#eab308', marginRight: 4 }} />
+                    Chờ thanh lý
+                  </span>
+                  <span style={{ fontSize: 12 }}>
+                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#ef4444', marginRight: 4 }} />
+                    Ngưng dùng
+                  </span>
+                </Space>
+              </div>
+            }
+            style={{ ...cardSurfaceStyle, marginBottom: 20 }}
+            extra={
+              <Button type="link" onClick={() => navigate('/phong')}>
+                Xem danh sách phòng <ArrowRightOutlined />
+              </Button>
+            }
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
+              {scopedPhongs.map((p) => {
+                const color = getStatusColor(p.trangThai);
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => navigate('/phong')}
+                    style={{
+                      border: `2px solid ${color}`,
+                      borderRadius: 12,
+                      padding: '12px 14px',
+                      background: '#fff',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 16, color: '#1e293b' }}>{p.maPhong}</strong>
+                      <Tag color={color} style={{ margin: 0, fontWeight: 500, fontSize: 11 }}>
+                        {getStatusText(p.trangThai)}
+                      </Tag>
+                    </div>
+                    <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
+                      {p.tenKhu} - Tầng {p.tang}
+                    </div>
+                    <div style={{ marginTop: 4, fontWeight: 600, color: '#0f172a', fontSize: 13 }}>
+                      {formatVND(p.giaThue)}/tháng
+                    </div>
+                    {(p.danhSachNguoiO && p.danhSachNguoiO.length > 0) ||
+                    (p.nguoiDangO && p.nguoiDangO.length > 0) ? (
+                      <div
+                        style={{
+                          marginTop: 6,
+                          fontSize: 11,
+                          color: '#3b82f6',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {p.nguoiDaiDienTen
+                          ? `👑 ${p.nguoiDaiDienTen} (${p.danhSachNguoiO?.length || p.nguoiDangO?.length || 1}/${p.soNguoiToiDa})`
+                          : `👤 ${p.nguoiDangO?.join(', ')}`}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          <Card
+            bordered={false}
+            title="Hợp Đồng Cần Chú Ý (Sắp Hết Hạn / Quá Hạn Chưa Thanh Lý)"
+            style={cardSurfaceStyle}
+            extra={
+              <Button type="link" onClick={() => navigate('/hop-dong')}>
+                Xem tất cả hợp đồng <ArrowRightOutlined />
+              </Button>
+            }
+          >
+            <Table
+              dataSource={attentionContracts}
+              columns={contractColumns}
+              rowKey="id"
+              pagination={false}
+              size="middle"
+              locale={{
+                emptyText: 'Hiện không có hợp đồng nào sắp hết hạn hoặc quá hạn cần thanh lý',
+              }}
+            />
+          </Card>
+        </div>
+      )}
+
+      {/* Modal Bảng đối chiếu tài chính chi tiết theo Tháng & Phòng */}
+      <Modal
+        open={detailModalOpen}
+        onCancel={() => setDetailModalOpen(false)}
+        footer={null}
+        width={1160}
+        title={
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              paddingRight: 28,
+            }}
+          >
+            <span>Bảng Đối Chiếu Thu – Chi – Công Nợ Chi Tiết</span>
+            <Button
+              size="small"
+              icon={<DownloadOutlined />}
+              onClick={handleExportCSV}
+              disabled={monthlyTableDesc.length === 0}
+            >
+              Xuất báo cáo CSV
+            </Button>
+          </div>
+        }
       >
         <Tabs
+          defaultActiveKey="MONTH"
           items={[
             {
-              key: 'MONTHLY',
-              label: `Đối chiếu theo Tháng (${monthlyTableDesc.length} kỳ)`,
+              key: 'MONTH',
+              label: `Tổng hợp theo Tháng (${monthlyTableDesc.length} kỳ)`,
               children: (
                 <Table
                   columns={monthlyColumns}
                   dataSource={monthlyTableDesc}
                   rowKey="key"
-                  pagination={false}
+                  pagination={{ pageSize: 8 }}
                   scroll={{ x: 'max-content' }}
                   size="small"
-                  summary={(rows) => {
-                    const sum = rows.reduce(
+                  summary={(pageData) => {
+                    if (pageData.length === 0) return null;
+                    const sum = monthlyTableDesc.reduce(
                       (acc, r) => ({
-                        phong: acc.phong + r.tienPhong,
-                        dien: acc.dien + r.tienDien,
-                        nuoc: acc.nuoc + r.tienNuoc,
-                        dv: acc.dv + r.tienDichVu,
-                        scKhach: acc.scKhach + r.tienSuaChuaKhach,
-                        phaiThu: acc.phaiThu + r.tongPhaiThu,
+                        tienPhong: acc.tienPhong + r.tienPhong,
+                        tienDien: acc.tienDien + r.tienDien,
+                        tienNuoc: acc.tienNuoc + r.tienNuoc,
+                        tienDichVu: acc.tienDichVu + r.tienDichVu,
+                        suaChuaKhach: acc.suaChuaKhach + r.tienSuaChuaKhach,
+                        tongPhaiThu: acc.tongPhaiThu + r.tongPhaiThu,
                         daThu: acc.daThu + r.daThu,
                         conNo: acc.conNo + r.conNo,
                         baoTri: acc.baoTri + r.chiBaoTriChuTro,
                         rong: acc.rong + r.dongTienRong,
                       }),
                       {
-                        phong: 0,
-                        dien: 0,
-                        nuoc: 0,
-                        dv: 0,
-                        scKhach: 0,
-                        phaiThu: 0,
+                        tienPhong: 0,
+                        tienDien: 0,
+                        tienNuoc: 0,
+                        tienDichVu: 0,
+                        suaChuaKhach: 0,
+                        tongPhaiThu: 0,
                         daThu: 0,
                         conNo: 0,
                         baoTri: 0,
                         rong: 0,
                       }
                     );
-                    const rate = sum.phaiThu > 0 ? Math.round((sum.daThu / sum.phaiThu) * 1000) / 10 : 0;
+                    const rate =
+                      sum.tongPhaiThu > 0 ? Math.round((sum.daThu / sum.tongPhaiThu) * 1000) / 10 : 0;
                     return (
                       <Table.Summary.Row style={{ background: '#f8fafc', fontWeight: 700 }}>
                         <Table.Summary.Cell index={0}>Tổng cộng</Table.Summary.Cell>
-                        <Table.Summary.Cell index={1} align="right">{formatVND(sum.phong)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} align="right">{formatVND(sum.dien)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right">{formatVND(sum.nuoc)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={4} align="right">{formatVND(sum.dv)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={5} align="right">{formatVND(sum.scKhach)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={1} align="right">{formatVND(sum.tienPhong)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={2} align="right">{formatVND(sum.tienDien)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={3} align="right">{formatVND(sum.tienNuoc)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={4} align="right">{formatVND(sum.tienDichVu)}</Table.Summary.Cell>
+                        <Table.Summary.Cell index={5} align="right">{formatVND(sum.suaChuaKhach)}</Table.Summary.Cell>
                         <Table.Summary.Cell index={6} align="right">
-                          <span style={{ color: '#1d4ed8' }}>{formatVND(sum.phaiThu)}</span>
+                          <span style={{ color: '#1d4ed8' }}>{formatVND(sum.tongPhaiThu)}</span>
                         </Table.Summary.Cell>
                         <Table.Summary.Cell index={7} align="right">
                           <span style={{ color: '#059669' }}>{formatVND(sum.daThu)}</span>
@@ -1812,168 +3049,7 @@ export const AdminFinancialDashboard: React.FC<{
             },
           ]}
         />
-      </Card>
-
-      {/* Tầng 5: Thao tác nhanh + Sơ đồ phòng + Hợp đồng cần chú ý */}
-      <Card style={{ borderRadius: 12, marginBottom: 24 }} title="Thao Tác Nghiệp Vụ Nhanh">
-        <Row gutter={[16, 16]}>
-          <Col xs={12} sm={6}>
-            <Button
-              block
-              size="large"
-              icon={<HomeOutlined style={{ color: '#2563eb' }} />}
-              onClick={() => navigate('/phong')}
-              style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-            >
-              Xem phòng trọ
-            </Button>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Button
-              block
-              size="large"
-              icon={<DollarOutlined style={{ color: '#059669' }} />}
-              onClick={() => navigate('/hoa-don')}
-              style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-            >
-              Hóa đơn & Thu tiền
-            </Button>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Button
-              block
-              size="large"
-              icon={<ThunderboltOutlined style={{ color: '#d97706' }} />}
-              onClick={() => navigate('/dien-nuoc')}
-              style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-            >
-              Ghi chỉ số điện nước
-            </Button>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Button
-              block
-              size="large"
-              icon={<ToolOutlined style={{ color: '#dc2626' }} />}
-              onClick={() => navigate('/sua-chua')}
-              style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-            >
-              Báo hỏng & Sửa chữa
-            </Button>
-          </Col>
-        </Row>
-      </Card>
-
-      <Card
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <span>Sơ Đồ Trạng Thái Phòng Trọ Trực Quan</span>
-            <Space size="middle" wrap>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#10b981', marginRight: 4 }} />
-                Trống
-              </span>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#3b82f6', marginRight: 4 }} />
-                Đang thuê
-              </span>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#8b5cf6', marginRight: 4 }} />
-                Đã đặt
-              </span>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#f97316', marginRight: 4 }} />
-                Sửa chữa
-              </span>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#eab308', marginRight: 4 }} />
-                Chờ thanh lý
-              </span>
-              <span style={{ fontSize: 12 }}>
-                <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#ef4444', marginRight: 4 }} />
-                Ngưng dùng
-              </span>
-            </Space>
-          </div>
-        }
-        style={{ borderRadius: 12, marginBottom: 24 }}
-        extra={
-          <Button type="link" onClick={() => navigate('/phong')}>
-            Xem danh sách phòng <ArrowRightOutlined />
-          </Button>
-        }
-      >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
-          {scopedPhongs.map((p) => {
-            const color = getStatusColor(p.trangThai);
-            return (
-              <div
-                key={p.id}
-                onClick={() => navigate('/phong')}
-                style={{
-                  border: `2px solid ${color}`,
-                  borderRadius: 10,
-                  padding: '12px 14px',
-                  background: '#fff',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: 16, color: '#1e293b' }}>{p.maPhong}</strong>
-                  <Tag color={color} style={{ margin: 0, fontWeight: 500, fontSize: 11 }}>
-                    {getStatusText(p.trangThai)}
-                  </Tag>
-                </div>
-                <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
-                  {p.tenKhu} - Tầng {p.tang}
-                </div>
-                <div style={{ marginTop: 4, fontWeight: 600, color: '#0f172a', fontSize: 13 }}>
-                  {formatVND(p.giaThue)}/tháng
-                </div>
-                {(p.danhSachNguoiO && p.danhSachNguoiO.length > 0) ||
-                (p.nguoiDangO && p.nguoiDangO.length > 0) ? (
-                  <div
-                    style={{
-                      marginTop: 6,
-                      fontSize: 11,
-                      color: '#3b82f6',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {p.nguoiDaiDienTen
-                      ? `👑 ${p.nguoiDaiDienTen} (${p.danhSachNguoiO?.length || p.nguoiDangO?.length || 1}/${p.soNguoiToiDa})`
-                      : `👤 ${p.nguoiDangO?.join(', ')}`}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
-      <Card
-        title="Hợp Đồng Cần Chú Ý (Sắp Hết Hạn / Quá Hạn Chưa Thanh Lý)"
-        style={{ borderRadius: 12 }}
-        extra={
-          <Button type="link" onClick={() => navigate('/hop-dong')}>
-            Xem tất cả hợp đồng <ArrowRightOutlined />
-          </Button>
-        }
-      >
-        <Table
-          dataSource={attentionContracts}
-          columns={contractColumns}
-          rowKey="id"
-          pagination={false}
-          size="middle"
-          locale={{
-            emptyText: 'Hiện không có hợp đồng nào sắp hết hạn hoặc quá hạn cần thanh lý',
-          }}
-        />
-      </Card>
+      </Modal>
     </div>
   );
 };

@@ -49,6 +49,21 @@ public class DangKyThue {
     @Column(name = "ghi_chu", columnDefinition = "TEXT")
     private String ghiChu;
 
+    @Column(name = "ho_ten_khach", length = 100)
+    private String hoTenKhach;
+
+    @Column(name = "so_dien_thoai_khach", length = 20)
+    private String soDienThoaiKhach;
+
+    @Column(name = "email_khach", length = 100)
+    private String emailKhach;
+
+    @Column(name = "so_nguoi_o")
+    private Integer soNguoiO;
+
+    @Column(name = "ly_do_huy", columnDefinition = "TEXT")
+    private String lyDoHuy;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

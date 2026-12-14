@@ -35,6 +35,7 @@ import {
   LockOutlined,
   MoreOutlined,
   DollarOutlined,
+  PrinterOutlined,
 } from '@ant-design/icons';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
@@ -43,6 +44,7 @@ import { TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../..
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
 import { formatDateVN, getTodayVNISO } from '../../utils/formatDate';
+import { printContractA4 } from '../../utils/printDocument';
 
 export const DanhSachHopDong: React.FC = () => {
   const { user, role } = useAuth();
@@ -135,12 +137,14 @@ export const DanhSachHopDong: React.FC = () => {
     }
   };
 
-  const handleOpenAdd = (prefillTenantId?: number) => {
+  const handleOpenAdd = (prefillTenantId?: number, prefillPhongId?: number, prefillTienCoc?: number) => {
     form.resetFields();
     const prefilledRoom =
-      filterPhongId !== 'ALL'
-        ? availableRooms.find((r) => r.id === filterPhongId) || availableRooms[0]
-        : availableRooms[0];
+      prefillPhongId !== undefined
+        ? availableRooms.find((r) => r.id === prefillPhongId) || availableRooms[0]
+        : filterPhongId !== 'ALL'
+          ? availableRooms.find((r) => r.id === filterPhongId) || availableRooms[0]
+          : availableRooms[0];
     const startDate = dayjs();
     form.setFieldsValue({
       phongId: prefilledRoom ? prefilledRoom.id : undefined,
@@ -148,7 +152,12 @@ export const DanhSachHopDong: React.FC = () => {
       thanhVienIds: [],
       dates: [startDate, startDate.add(1, 'year')],
       tienThue: prefilledRoom ? prefilledRoom.giaThue : 3500000,
-      tienCoc: prefilledRoom ? prefilledRoom.giaThue * 2 : 7000000,
+      tienCoc:
+        prefillTienCoc !== undefined
+          ? prefillTienCoc
+          : prefilledRoom
+            ? prefilledRoom.giaThue * 2
+            : 7000000,
       chuKyThanhToan: 1,
       ngayThanhToanHangThang: 5,
       trangThai: TrangThaiHopDong.DANG_HIEU_LUC,
@@ -157,9 +166,13 @@ export const DanhSachHopDong: React.FC = () => {
   };
 
   useEffect(() => {
-    const state = location.state as { prefillTenantId?: number } | null;
-    if (state?.prefillTenantId && isManagerOrAdmin) {
-      handleOpenAdd(state.prefillTenantId);
+    const state = location.state as {
+      prefillTenantId?: number;
+      prefillPhongId?: number;
+      prefillTienCoc?: number;
+    } | null;
+    if ((state?.prefillTenantId || state?.prefillPhongId) && isManagerOrAdmin) {
+      handleOpenAdd(state.prefillTenantId, state.prefillPhongId, state.prefillTienCoc);
       navigate(location.pathname, { replace: true, state: null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -591,7 +604,23 @@ export const DanhSachHopDong: React.FC = () => {
           });
         };
 
-        const menuItems: MenuProps['items'] = [];
+        const handlePrintContract = () => {
+          const roomObj = phongList.find((p) => p.id === record.phongId);
+          const landlordInfo =
+            role === VaiTro.ADMIN || role === VaiTro.QUAN_LY
+              ? { hoTen: user?.hoTen, soDienThoai: user?.soDienThoai, email: user?.email }
+              : null;
+          printContractA4(record, roomObj, landlordInfo);
+        };
+
+        const menuItems: MenuProps['items'] = [
+          {
+            key: 'print',
+            icon: <PrinterOutlined />,
+            label: 'In / Xuất PDF hợp đồng (A4)',
+            onClick: handlePrintContract,
+          },
+        ];
         if (canEditOrManageMembers) {
           menuItems.push({
             key: 'members',
@@ -763,7 +792,7 @@ export const DanhSachHopDong: React.FC = () => {
           <div>
             <span>Lập Hợp Đồng Thuê Trọ Mới</span>
             <div style={{ fontSize: 13, fontWeight: 400, color: '#059669', marginTop: 4 }}>
-              ✓ Hệ thống chỉ cho phép tạo hợp đồng với phòng đang TRỐNG ({availableRooms.length} phòng khả dụng)
+              ✓ Hệ thống cho phép tạo hợp đồng với phòng đang TRỐNG hoặc ĐÃ ĐẶT CỌC giữ chỗ ({availableRooms.length} phòng khả dụng)
             </div>
           </div>
         }
@@ -777,8 +806,8 @@ export const DanhSachHopDong: React.FC = () => {
           <Alert
             type="warning"
             showIcon
-            message="Hiện không có phòng nào đang Trống"
-            description="Tất cả các phòng đều đang có người thuê, đã cọc hoặc đang bảo trì. Vui lòng thanh lý hợp đồng cũ hoặc cập nhật trạng thái phòng trước khi tạo hợp đồng mới."
+            message="Hiện không có phòng nào đang Trống hoặc Đã đặt cọc"
+            description="Tất cả các phòng đều đang có người thuê hoặc đang bảo trì. Vui lòng thanh lý hợp đồng cũ hoặc cập nhật trạng thái phòng trước khi tạo hợp đồng mới."
             style={{ marginBottom: 16 }}
           />
         ) : (
@@ -786,7 +815,7 @@ export const DanhSachHopDong: React.FC = () => {
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
-                  label="Chọn phòng thuê (Chỉ hiển thị phòng Trống)"
+                  label="Chọn phòng thuê (Phòng Trống / Đã cọc)"
                   name="phongId"
                   rules={[{ required: true, message: 'Vui lòng chọn phòng trống' }]}
                 >
@@ -794,18 +823,20 @@ export const DanhSachHopDong: React.FC = () => {
                     placeholder="Chọn phòng còn trống"
                     onChange={handleRoomChange}
                     options={phongList.map((p) => {
-                      const isVacant = p.trangThai === TrangThaiPhong.TRONG;
+                      const isSelectable =
+                        p.trangThai === TrangThaiPhong.TRONG ||
+                        p.trangThai === TrangThaiPhong.DA_DAT;
                       const statusLabels: Record<TrangThaiPhong, string> = {
                         [TrangThaiPhong.TRONG]: 'Trống - Sẵn sàng',
                         [TrangThaiPhong.DANG_THUE]: 'Đang thuê',
-                        [TrangThaiPhong.DA_DAT]: 'Đã đặt cọc',
+                        [TrangThaiPhong.DA_DAT]: 'Đã đặt cọc giữ chỗ',
                         [TrangThaiPhong.DANG_SUA_CHUA]: 'Đang sửa chữa',
                         [TrangThaiPhong.CHO_THANH_LY]: 'Chờ thanh lý',
                         [TrangThaiPhong.NGUNG_SU_DUNG]: 'Ngưng sử dụng',
                       };
                       return {
                         value: p.id,
-                        disabled: !isVacant,
+                        disabled: !isSelectable,
                         label: `Phòng ${p.maPhong} - ${new Intl.NumberFormat('vi-VN').format(p.giaThue)} đ/tháng (Tối đa ${p.soNguoiToiDa} người) [${statusLabels[p.trangThai]}]`,
                       };
                     })}
@@ -1565,6 +1596,24 @@ export const DanhSachHopDong: React.FC = () => {
         open={!!viewContract}
         onCancel={() => setViewContract(null)}
         footer={[
+          ...(viewContract
+            ? [
+                <Button
+                  key="print"
+                  icon={<PrinterOutlined />}
+                  onClick={() => {
+                    const roomObj = phongList.find((p) => p.id === viewContract.phongId);
+                    const landlordInfo =
+                      role === VaiTro.ADMIN || role === VaiTro.QUAN_LY
+                        ? { hoTen: user?.hoTen, soDienThoai: user?.soDienThoai, email: user?.email }
+                        : null;
+                    printContractA4(viewContract, roomObj, landlordInfo);
+                  }}
+                >
+                  In / Xuất PDF (A4)
+                </Button>,
+              ]
+            : []),
           ...(isManagerOrAdmin &&
           viewContract &&
           (viewContract.trangThai === TrangThaiHopDong.DANG_HIEU_LUC ||

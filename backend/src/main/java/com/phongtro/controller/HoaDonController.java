@@ -3,6 +3,7 @@ package com.phongtro.controller;
 import com.phongtro.dto.CongNoTongHopResponse;
 import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
+import com.phongtro.dto.NhacNoRequest;
 import com.phongtro.dto.ThanhToanRequest;
 import com.phongtro.entity.NguoiDung;
 import com.phongtro.enums.TrangThaiHoaDon;
@@ -18,6 +19,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/hoa-don")
@@ -55,6 +57,7 @@ public class HoaDonController {
     }
 
     @PostMapping("/{id}/thanh-toan")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
     public ResponseEntity<HoaDonResponse> thanhToan(
             @PathVariable Long id,
             @Valid @RequestBody ThanhToanRequest request,
@@ -65,10 +68,6 @@ public class HoaDonController {
                 if (caller.getVaiTro() == VaiTro.NHAN_VIEN) {
                     // Nhân viên thu tiền luôn ghi nhận đúng tên tài khoản đang đăng nhập
                     request.setNguoiXacNhan(caller.getHoTen());
-                } else if (caller.getVaiTro() == VaiTro.NGUOI_THUE) {
-                    if (request.getNguoiXacNhan() == null || request.getNguoiXacNhan().isBlank()) {
-                        request.setNguoiXacNhan("Khách tự chuyển khoản (" + caller.getHoTen() + ")");
-                    }
                 } else if (request.getNguoiXacNhan() == null || request.getNguoiXacNhan().isBlank()) {
                     request.setNguoiXacNhan(caller.getHoTen());
                 }
@@ -81,5 +80,17 @@ public class HoaDonController {
     @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
     public ResponseEntity<HoaDonResponse> huy(@PathVariable Long id) {
         return ResponseEntity.ok(hoaDonService.huy(id));
+    }
+
+    @PostMapping("/{id}/nhac-no")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
+    public ResponseEntity<Map<String, String>> nhacNo(
+            @PathVariable Long id,
+            @RequestBody(required = false) NhacNoRequest request,
+            Authentication auth) {
+        String senderEmail = auth != null ? auth.getName() : null;
+        String loiNhan = request != null ? request.getLoiNhan() : null;
+        String message = hoaDonService.guiNhacNo(id, loiNhan, senderEmail);
+        return ResponseEntity.ok(Map.of("message", message));
     }
 }

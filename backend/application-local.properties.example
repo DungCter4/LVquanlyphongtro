@@ -1,0 +1,23 @@
+# Copy file nay thanh "application-local.properties" trong thu muc backend/ va dien gia tri that cua ban
+# File "application-local.properties" da duoc dua vao .gitignore de tranh lo mat khau khi push GitHub.
+
+# Database MySQL (XAMPP mac dinh de trong)
+spring.datasource.password=
+
+# Khoa bi mat JWT (it nhat 64 ky tu trong moi truong production)
+jwt.secret=CHANGE_ME_TO_A_LONG_RANDOM_SECRET_KEY_AT_LEAST_64_CHARACTERS
+
+# Gmail SMTP (dung Mat khau ung dung - App Password 16 ky tu khong dau cach)
+app.mail.enabled=true
+spring.mail.username=your-email@gmail.com
+spring.mail.password=your-16-char-app-password
+
+# Tai khoan ngan hang VietQR nhan tien phong
+app.payment.bank-id=MB
+app.payment.bank-name=MB Bank (Qu\u00e2n \u0110\u1ed9i)
+app.payment.account-no=YOUR_BANK_ACCOUNT_NUMBER
+app.payment.account-name=YOUR ACCOUNT NAME
+
+# Thong tin Merchant VNPay Sandbox (dang ky tai https://sandbox.vnpayment.vn/devreg/)
+vnpay.tmn-code=YOUR_VNPAY_TMN_CODE
+vnpay.hash-secret=YOUR_VNPAY_HASH_SECRET

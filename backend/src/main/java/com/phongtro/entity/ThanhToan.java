@@ -1,6 +1,7 @@
 package com.phongtro.entity;
 
 import com.phongtro.enums.PhuongThucThanhToan;
+import com.phongtro.enums.TrangThaiThanhToan;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -48,6 +49,24 @@ public class ThanhToan {
 
     @Column(name = "ghi_chu", columnDefinition = "TEXT")
     private String ghiChu;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "trang_thai", length = 30)
+    @Builder.Default
+    private TrangThaiThanhToan trangThai = TrangThaiThanhToan.THANH_CONG;
+
+    @Column(name = "kenh_thanh_toan", length = 30)
+    @Builder.Default
+    private String kenhThanhToan = "TRUC_TIEP";
+
+    @Column(name = "anh_bien_lai", length = 500)
+    private String anhBienLai;
+
+    @Column(name = "ly_do_tu_choi", columnDefinition = "TEXT")
+    private String lyDoTuChoi;
+
+    @Column(name = "ngay_duyet")
+    private LocalDateTime ngayDuyet;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

@@ -7,21 +7,26 @@ import com.phongtro.enums.LoaiDienNuoc;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiSuaChua;
+import com.phongtro.enums.TrangThaiThanhToan;
 import com.phongtro.exception.BusinessException;
 import com.phongtro.exception.ResourceNotFoundException;
 import com.phongtro.repository.*;
 import com.phongtro.service.HoaDonService;
+import com.phongtro.service.ThongBaoService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -47,6 +52,8 @@ public class HoaDonServiceImpl implements HoaDonService {
     private final ChiSoDienNuocRepository chiSoDienNuocRepository;
     private final DichVuPhongRepository dichVuPhongRepository;
     private final YeuCauSuaChuaRepository yeuCauSuaChuaRepository;
+    private final ThongBaoService thongBaoService;
+    private final NguoiDungRepository nguoiDungRepository;
 
     @Override
     @Transactional
@@ -329,6 +336,9 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .maGiaoDich(request.getMaGiaoDich())
                 .nguoiXacNhan(nguoiThu)
                 .ghiChu(request.getGhiChu())
+                .trangThai(TrangThaiThanhToan.THANH_CONG)
+                .kenhThanhToan("TRUC_TIEP")
+                .ngayDuyet(thoiGianThu)
                 .build();
         thanhToanRepository.save(payment);
 
@@ -368,6 +378,50 @@ public class HoaDonServiceImpl implements HoaDonService {
             }
         }
         return toResponse(cancelled);
+    }
+
+    @Override
+    @Transactional
+    public String guiNhacNo(Long hoaDonId, String loiNhan, String senderEmail) {
+        HoaDon hoaDon = hoaDonRepository.findById(hoaDonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hóa đơn", hoaDonId));
+
+        if (hoaDon.getTrangThai() == TrangThaiHoaDon.DA_HUY) {
+            throw new BusinessException("Hóa đơn này đã thanh toán đủ hoặc đã hủy, không cần nhắc nợ!");
+        }
+
+        BigDecimal daThanhToan = thanhToanRepository.sumSoTienByHoaDonId(hoaDonId);
+        if (daThanhToan == null) {
+            daThanhToan = BigDecimal.ZERO;
+        }
+        BigDecimal conLai = hoaDon.getTongTien().subtract(daThanhToan);
+        if (hoaDon.getTrangThai() == TrangThaiHoaDon.DA_THANH_TOAN || conLai.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("Hóa đơn này đã thanh toán đủ hoặc đã hủy, không cần nhắc nợ!");
+        }
+
+        NguoiDung sender = (senderEmail != null && !senderEmail.isBlank())
+                ? nguoiDungRepository.findByEmail(senderEmail).orElse(null)
+                : null;
+
+        String maPhong = hoaDon.getPhong() != null ? hoaDon.getPhong().getMaPhong() : "-";
+        String tenKhach = (hoaDon.getHopDong() != null && hoaDon.getHopDong().getNguoiDaiDien() != null)
+                ? hoaDon.getHopDong().getNguoiDaiDien().getHoTen()
+                : "Quý khách";
+        String han = hoaDon.getHanThanhToan() != null
+                ? hoaDon.getHanThanhToan().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "sớm nhất";
+        String conLaiFmt = NumberFormat.getInstance(Locale.forLanguageTag("vi-VN"))
+                .format(conLai.longValue()) + " đ";
+
+        String tieuDe = String.format("Nhắc thanh toán hóa đơn %s - Phòng %s", hoaDon.getMaHoaDon(), maPhong);
+        String noiDung = (loiNhan != null && !loiNhan.isBlank())
+                ? loiNhan.trim()
+                : String.format(
+                        "Kính gửi %s (Phòng %s),\nHóa đơn kỳ tháng %d/%d (%s) hiện còn nợ %s.\nHạn thanh toán: %s.\nVui lòng thanh toán sớm qua cổng VNPay hoặc chuyển khoản VietQR trong mục Hóa đơn để tránh phát sinh trễ hạn. Trân trọng!",
+                        tenKhach, maPhong, hoaDon.getThang(), hoaDon.getNam(), hoaDon.getMaHoaDon(), conLaiFmt, han);
+
+        thongBaoService.notifyPaymentEventToTenants(hoaDon, "NHAC_NO_HOA_DON", tieuDe, noiDung, sender);
+        return String.format("Đã gửi thông báo nhắc nợ (Web & Gmail) tới %s (Phòng %s)!", tenKhach, maPhong);
     }
 
     private String extractRepairShortLabel(YeuCauSuaChua yc) {
@@ -480,11 +534,21 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .map(ChiTietHoaDonDTO::getThanhTien)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        NguoiThue daiDien = hd.getHopDong() != null ? hd.getHopDong().getNguoiDaiDien() : null;
+        String tenNguoiThue = daiDien != null ? daiDien.getHoTen() : "Khách thuê";
+        BigDecimal finalConLai = conLai;
+
         List<ThanhToanResponse> lichSu = thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(hd.getId())
                 .stream()
                 .map(tt -> ThanhToanResponse.builder()
                         .id(tt.getId())
                         .hoaDonId(hd.getId())
+                        .maHoaDon(hd.getMaHoaDon())
+                        .maPhong(hd.getPhong().getMaPhong())
+                        .tenNguoiThue(tenNguoiThue)
+                        .thang(hd.getThang())
+                        .nam(hd.getNam())
+                        .conLaiHoaDon(finalConLai)
                         .soTien(tt.getSoTien())
                         .ngayThanhToan(tt.getNgayThanhToan())
                         .phuongThuc(tt.getPhuongThuc())
@@ -492,10 +556,17 @@ public class HoaDonServiceImpl implements HoaDonService {
                         .maGiaoDich(tt.getMaGiaoDich())
                         .nguoiXacNhan(tt.getNguoiXacNhan())
                         .ghiChu(tt.getGhiChu())
+                        .trangThai(tt.getTrangThai() != null ? tt.getTrangThai() : TrangThaiThanhToan.THANH_CONG)
+                        .kenhThanhToan(tt.getKenhThanhToan() != null ? tt.getKenhThanhToan() : "TRUC_TIEP")
+                        .anhBienLai(tt.getAnhBienLai())
+                        .lyDoTuChoi(tt.getLyDoTuChoi())
+                        .ngayDuyet(tt.getNgayDuyet())
                         .build())
                 .toList();
 
-        NguoiThue daiDien = hd.getHopDong() != null ? hd.getHopDong().getNguoiDaiDien() : null;
+        long soPhieuChoDuyet = lichSu.stream()
+                .filter(tt -> tt.getTrangThai() == TrangThaiThanhToan.CHO_XAC_NHAN)
+                .count();
 
         return HoaDonResponse.builder()
                 .id(hd.getId())
@@ -504,7 +575,7 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .phongId(hd.getPhong().getId())
                 .maPhong(hd.getPhong().getMaPhong())
                 .tenKhu(hd.getPhong().getKhuNha() != null ? hd.getPhong().getKhuNha().getTenKhu() : null)
-                .tenNguoiThue(daiDien != null ? daiDien.getHoTen() : "Khách thuê")
+                .tenNguoiThue(tenNguoiThue)
                 .sdtNguoiThue(daiDien != null ? daiDien.getSoDienThoai() : "")
                 .thang(hd.getThang())
                 .nam(hd.getNam())
@@ -520,6 +591,7 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .hanThanhToan(hd.getHanThanhToan())
                 .ngayTao(hd.getCreatedAt())
                 .ghiChu(hd.getGhiChu())
+                .soPhieuChoDuyet(soPhieuChoDuyet)
                 .chiTiet(chiTiet)
                 .lichSuThanhToan(lichSu)
                 .build();

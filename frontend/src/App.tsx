@@ -9,11 +9,13 @@ import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { DanhSachPhong } from './pages/phong/DanhSachPhong';
 import { XemPhong } from './pages/phong/XemPhong';
+import { DanhSachDangKyThue } from './pages/dangKyThue/DanhSachDangKyThue';
 import { DanhSachNguoiThue } from './pages/nguoiThue/DanhSachNguoiThue';
 import { DanhSachHopDong } from './pages/hopDong/DanhSachHopDong';
 import { NhapChiSo } from './pages/dienNuoc/NhapChiSo';
 import { DanhSachDichVu } from './pages/dichVu/DanhSachDichVu';
 import { DanhSachHoaDon } from './pages/hoaDon/DanhSachHoaDon';
+import { VnpayReturnPage } from './pages/hoaDon/VnpayReturnPage';
 import { DanhSachCongNo } from './pages/congNo/DanhSachCongNo';
 import { DanhSachYeuCau } from './pages/suaChua/DanhSachYeuCau';
 import { DanhSachTaiKhoan } from './pages/taiKhoan/DanhSachTaiKhoan';
@@ -74,6 +76,14 @@ export const App: React.FC = () => {
               }
             />
             <Route
+              path="/dang-ky-thue"
+              element={
+                <ProtectedRoute>
+                  <DanhSachDangKyThue />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/nguoi-thue"
               element={
                 <ProtectedRoute>
@@ -111,6 +121,14 @@ export const App: React.FC = () => {
                 <ProtectedRoute>
                   <DanhSachHoaDon />
                 </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/thanh-toan/vnpay-ket-qua"
+              element={
+                <PublicOrAuthRoute>
+                  <VnpayReturnPage />
+                </PublicOrAuthRoute>
               }
             />
             <Route

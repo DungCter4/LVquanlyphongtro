@@ -14,6 +14,7 @@ public interface HoaDonService {
     HoaDonResponse create(HoaDonRequest request);
     HoaDonResponse thanhToan(Long hoaDonId, ThanhToanRequest request);
     HoaDonResponse huy(Long hoaDonId);
+    String guiNhacNo(Long hoaDonId, String loiNhan, String senderEmail);
     CongNoTongHopResponse getCongNoTongHop();
     void syncOverdueInvoices();
 }

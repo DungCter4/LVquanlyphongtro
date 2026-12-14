@@ -2,9 +2,12 @@ package com.phongtro.service;
 
 import com.phongtro.dto.ContractChangeItem;
 import com.phongtro.dto.ThongBaoResponse;
+import com.phongtro.entity.DangKyThue;
+import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
 import com.phongtro.entity.NguoiDung;
 import com.phongtro.entity.NguoiThue;
+import com.phongtro.entity.ThanhToan;
 
 import java.util.Collection;
 import java.util.List;
@@ -27,4 +30,24 @@ public interface ThongBaoService {
             NguoiDung actor,
             Collection<NguoiThue> extraTenants
     );
+
+    void notifyPaymentEventToTenants(
+            HoaDon hoaDon,
+            String loai,
+            String tieuDe,
+            String noiDung,
+            NguoiDung actor
+    );
+
+    void notifyPaymentPendingToManagers(
+            HoaDon hoaDon,
+            ThanhToan thanhToan,
+            NguoiDung sender
+    );
+
+    void notifyBookingCreatedToManagers(DangKyThue dangKy);
+
+    void notifyBookingStatusToGuest(DangKyThue dangKy, String messageDetail, NguoiDung actor);
+
+    void notifySystemAlertToManagers(String loai, String tieuDe, String noiDung);
 }

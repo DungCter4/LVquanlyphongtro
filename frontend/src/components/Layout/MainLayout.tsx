@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Layout,
   Menu,
@@ -15,6 +15,8 @@ import {
   Typography,
   message,
   Alert,
+  Tabs,
+  Form,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -36,11 +38,16 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SafetyCertificateOutlined,
+  LockOutlined,
+  PhoneOutlined,
+  MailOutlined,
+  CalendarOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
-import { ThongBaoItem } from '../../api/services';
+import { authApi, ThongBaoItem } from '../../api/services';
+import { extractApiErrorMessage } from '../../api/axiosClient';
 import { VaiTro } from '../../types';
 
 const { Header, Sider, Content } = Layout;
@@ -54,10 +61,23 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
   const [selectedNotif, setSelectedNotif] = useState<ThongBaoItem | null>(null);
-  const { user, role, logout, quickLoginAsRole } = useAuth();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState<'PROFILE' | 'PASSWORD'>('PROFILE');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [profileForm] = Form.useForm();
+  const [passwordForm] = Form.useForm();
+
+  const { user, role, logout, quickLoginAsRole, updateCurrentUser } = useAuth();
   const {
     backendError,
     refreshAllData,
+    phongList,
+    nguoiThueList,
+    hopDongList,
+    hoaDonList,
     yeuCauList,
     thongBaoList,
     unreadThongBaoCount,
@@ -66,6 +86,282 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   } = useData();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const quickSearchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) {
+      return { rooms: [], tenants: [], contracts: [], invoices: [], total: 0 };
+    }
+    const isTenant = role === VaiTro.NGUOI_THUE;
+    const matchTenantRoom = (phongId?: number, maPhong?: string) =>
+      (user?.phongId != null && phongId === user.phongId) ||
+      (user?.maPhong != null && maPhong === user.maPhong);
+
+    const roomsPool = isTenant
+      ? phongList.filter((p) => matchTenantRoom(p.id, p.maPhong))
+      : phongList;
+    const tenantsPool = isTenant ? [] : nguoiThueList;
+    const contractsPool = isTenant
+      ? hopDongList.filter((hd) => matchTenantRoom(hd.phongId, hd.maPhong))
+      : hopDongList;
+    const invoicesPool = isTenant
+      ? hoaDonList.filter((inv) => matchTenantRoom(inv.phongId, inv.maPhong))
+      : hoaDonList;
+
+    const rooms = roomsPool
+      .filter(
+        (p) =>
+          p.maPhong.toLowerCase().includes(q) ||
+          (p.tenPhong || '').toLowerCase().includes(q) ||
+          (p.tenKhu || '').toLowerCase().includes(q) ||
+          (p.nguoiDaiDienTen || '').toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    const tenants = tenantsPool
+      .filter(
+        (nt) =>
+          nt.hoTen.toLowerCase().includes(q) ||
+          (nt.soDienThoai || '').toLowerCase().includes(q) ||
+          (nt.cccd || '').toLowerCase().includes(q) ||
+          (nt.maPhong || '').toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    const contracts = contractsPool
+      .filter(
+        (hd) =>
+          hd.maHopDong.toLowerCase().includes(q) ||
+          hd.maPhong.toLowerCase().includes(q) ||
+          (hd.tenNguoiDaiDien || '').toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    const invoices = invoicesPool
+      .filter(
+        (inv) =>
+          inv.maHoaDon.toLowerCase().includes(q) ||
+          inv.maPhong.toLowerCase().includes(q) ||
+          (inv.tenNguoiThue || '').toLowerCase().includes(q)
+      )
+      .slice(0, 4);
+
+    return {
+      rooms,
+      tenants,
+      contracts,
+      invoices,
+      total: rooms.length + tenants.length + contracts.length + invoices.length,
+    };
+  }, [searchQuery, role, user?.phongId, user?.maPhong, phongList, nguoiThueList, hopDongList, hoaDonList]);
+
+  const openProfileModal = (tab: 'PROFILE' | 'PASSWORD') => {
+    setProfileModalTab(tab);
+    profileForm.setFieldsValue({
+      email: user?.email || '',
+      hoTen: user?.hoTen || '',
+      soDienThoai: user?.soDienThoai || '',
+    });
+    passwordForm.resetFields();
+    setProfileModalOpen(true);
+  };
+
+  const handleSaveProfile = async (values: { hoTen: string; soDienThoai?: string }) => {
+    try {
+      setProfileSaving(true);
+      const updated = await authApi.updateProfile({
+        hoTen: values.hoTen,
+        soDienThoai: values.soDienThoai,
+      });
+      updateCurrentUser(updated);
+      await refreshAllData();
+      message.success('Đã cập nhật thông tin hồ sơ tài khoản!');
+      setProfileModalOpen(false);
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể cập nhật thông tin tài khoản!'));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleChangePassword = async (values: { matKhauCu: string; matKhauMoi: string }) => {
+    try {
+      setPasswordSaving(true);
+      const res = await authApi.changePassword({
+        matKhauCu: values.matKhauCu,
+        matKhauMoi: values.matKhauMoi,
+      });
+      message.success(res.message || 'Đổi mật khẩu thành công!');
+      passwordForm.resetFields();
+      setProfileModalOpen(false);
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể đổi mật khẩu!'));
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const renderSearchPopoverContent = () => (
+    <div style={{ width: 'min(420px, 90vw)', maxHeight: 400, overflowY: 'auto' }}>
+      {quickSearchResults.total === 0 ? (
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description={`Không tìm thấy kết quả cho "${searchQuery.trim()}"`}
+          style={{ margin: '14px 0' }}
+        />
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {quickSearchResults.rooms.length > 0 && (
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                PHÒNG TRỌ
+              </div>
+              {quickSearchResults.rooms.map((p) => (
+                <div
+                  key={`room-${p.id}`}
+                  onClick={() => {
+                    setSearchOpen(false);
+                    navigate('/phong');
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    background: '#f8fafc',
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>
+                    <Tag color="blue" style={{ marginRight: 6 }}>{p.maPhong}</Tag>
+                    <strong style={{ fontSize: 13 }}>{p.tenPhong || p.maPhong}</strong>
+                    <span style={{ fontSize: 12, color: '#64748b', marginLeft: 6 }}>({p.tenKhu})</span>
+                  </span>
+                  <span style={{ fontSize: 12, color: '#2563eb' }}>Xem →</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {quickSearchResults.tenants.length > 0 && (
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                NGƯỜI THUÊ
+              </div>
+              {quickSearchResults.tenants.map((nt) => (
+                <div
+                  key={`tenant-${nt.id}`}
+                  onClick={() => {
+                    setSearchOpen(false);
+                    navigate('/nguoi-thue');
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    background: '#f8fafc',
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>
+                    <strong style={{ fontSize: 13 }}>{nt.hoTen}</strong>
+                    {nt.soDienThoai && (
+                      <span style={{ fontSize: 12, color: '#64748b', marginLeft: 6 }}>
+                        • {nt.soDienThoai}
+                      </span>
+                    )}
+                    {nt.maPhong && (
+                      <Tag color="geekblue" style={{ marginLeft: 6 }}>{nt.maPhong}</Tag>
+                    )}
+                  </span>
+                  <span style={{ fontSize: 12, color: '#2563eb' }}>Xem →</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {quickSearchResults.contracts.length > 0 && (
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                HỢP ĐỒNG THUÊ
+              </div>
+              {quickSearchResults.contracts.map((hd) => (
+                <div
+                  key={`hd-${hd.id}`}
+                  onClick={() => {
+                    setSearchOpen(false);
+                    navigate('/hop-dong');
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    background: '#f8fafc',
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>
+                    <Tag color="purple" style={{ marginRight: 6 }}>{hd.maHopDong}</Tag>
+                    <strong style={{ fontSize: 13 }}>Phòng {hd.maPhong}</strong>
+                    <span style={{ fontSize: 12, color: '#64748b', marginLeft: 6 }}>
+                      • {hd.tenNguoiDaiDien}
+                    </span>
+                  </span>
+                  <span style={{ fontSize: 12, color: '#2563eb' }}>Xem →</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {quickSearchResults.invoices.length > 0 && (
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                HÓA ĐƠN &amp; CÔNG NỢ
+              </div>
+              {quickSearchResults.invoices.map((inv) => (
+                <div
+                  key={`inv-${inv.id}`}
+                  onClick={() => {
+                    setSearchOpen(false);
+                    navigate(`/hoa-don?phongId=${inv.phongId}&maPhong=${encodeURIComponent(inv.maPhong)}`);
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    background: '#f8fafc',
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>
+                    <strong style={{ fontSize: 13, color: '#1d4ed8' }}>{inv.maHoaDon}</strong>
+                    <Tag color="blue" style={{ marginLeft: 6 }}>{inv.maPhong}</Tag>
+                    {inv.conLai > 0 && (
+                      <Tag color="error" style={{ marginLeft: 4 }}>
+                        Nợ {new Intl.NumberFormat('vi-VN').format(inv.conLai)} đ
+                      </Tag>
+                    )}
+                  </span>
+                  <span style={{ fontSize: 12, color: '#2563eb' }}>Mở →</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
   const pendingNotifCount = yeuCauList.filter(
     (r) => r.trangThai !== 'DA_SUA' && r.trangThai !== 'DA_DONG'
   ).length;
@@ -84,6 +380,26 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         return { color: 'purple', label: 'Thành viên phòng' };
       case 'HOP_DONG_THANH_LY':
         return { color: 'red', label: 'Quyết toán thanh lý' };
+      case 'THANH_TOAN_THANH_CONG':
+        return { color: 'green', label: 'Thanh toán thành công' };
+      case 'THANH_TOAN_CHO_DUYET':
+        return { color: 'gold', label: 'Biên lai chờ duyệt' };
+      case 'THANH_TOAN_TU_CHOI':
+        return { color: 'red', label: 'Biên lai bị từ chối' };
+      case 'NHAC_NO_HOA_DON':
+        return { color: 'red', label: 'Nhắc nợ tiền phòng' };
+      case 'HOA_DON_QUA_HAN':
+        return { color: 'red', label: 'Hóa đơn quá hạn' };
+      case 'HOP_DONG_SAP_HET_HAN':
+        return { color: 'orange', label: 'Hợp đồng sắp hết hạn' };
+      case 'HOP_DONG_HET_HAN':
+        return { color: 'red', label: 'Hợp đồng đã hết hạn' };
+      case 'DANG_KY_THUE_MOI':
+        return { color: 'volcano', label: 'Đăng ký thuê mới' };
+      case 'DANG_KY_THUE_CAP_NHAT':
+        return { color: 'blue', label: 'Cập nhật đăng ký thuê' };
+      case 'HE_THONG_TU_DONG':
+        return { color: 'geekblue', label: 'Tác vụ tự động' };
       default:
         return { color: 'cyan', label: 'Thông báo' };
     }
@@ -310,7 +626,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             label: 'Xem phòng trống',
           },
         ]
-      : []),
+      : [
+          {
+            key: '/dang-ky-thue',
+            icon: <CalendarOutlined style={{ fontSize: 16 }} />,
+            label: 'Đặt lịch & Đăng ký thuê',
+          },
+        ]),
     ...(role !== VaiTro.NGUOI_THUE
       ? [
           {
@@ -490,17 +812,33 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               style={{ fontSize: 16, width: 36, height: 36, color: '#475569' }}
             />
 
-            <Input
-              prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-              placeholder="Tìm nhanh mã phòng, tên khách, số hóa đơn..."
-              style={{
-                width: 320,
-                borderRadius: 20,
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-              }}
-              allowClear
-            />
+            <Popover
+              content={renderSearchPopoverContent()}
+              trigger="click"
+              placement="bottomLeft"
+              open={searchOpen && searchQuery.trim().length > 0}
+              onOpenChange={(visible) => setSearchOpen(visible)}
+            >
+              <Input
+                prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+                placeholder="Tìm nhanh mã phòng, tên khách, số hóa đơn..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchOpen(true);
+                }}
+                onFocus={() => {
+                  if (searchQuery.trim()) setSearchOpen(true);
+                }}
+                style={{
+                  width: 320,
+                  borderRadius: 20,
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                }}
+                allowClear
+              />
+            </Popover>
           </div>
 
           {/* Cụm công cụ bên phải Header (Role switcher, Notification, Profile) */}
@@ -575,6 +913,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                     key: 'profile',
                     icon: <UserOutlined />,
                     label: 'Thông tin tài khoản',
+                    onClick: () => openProfileModal('PROFILE'),
+                  },
+                  {
+                    key: 'password',
+                    icon: <LockOutlined />,
+                    label: 'Đổi mật khẩu',
+                    onClick: () => openProfileModal('PASSWORD'),
                   },
                   {
                     type: 'divider',
@@ -679,6 +1024,32 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               }}
             >
               Xem hợp đồng
+            </Button>
+          ) : null,
+          selectedNotif?.loai?.startsWith('THANH_TOAN_') ||
+          selectedNotif?.loai === 'NHAC_NO_HOA_DON' ||
+          selectedNotif?.loai === 'HOA_DON_QUA_HAN' ? (
+            <Button
+              key="invoice"
+              type="primary"
+              onClick={() => {
+                setSelectedNotif(null);
+                navigate('/hoa-don');
+              }}
+            >
+              Xem &amp; Thanh toán hóa đơn
+            </Button>
+          ) : null,
+          selectedNotif?.loai?.startsWith('DANG_KY_THUE_') ? (
+            <Button
+              key="booking"
+              type="primary"
+              onClick={() => {
+                setSelectedNotif(null);
+                navigate(role === VaiTro.NGUOI_THUE ? '/xem-phong' : '/dang-ky-thue');
+              }}
+            >
+              {role === VaiTro.NGUOI_THUE ? 'Xem phòng trống' : 'Xem đơn đăng ký thuê'}
             </Button>
           ) : null,
           <Button key="close" onClick={() => setSelectedNotif(null)}>
@@ -789,6 +1160,145 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               })}
           </div>
         )}
+      </Modal>
+
+      {/* Modal Hồ sơ cá nhân & Đổi mật khẩu */}
+      <Modal
+        open={profileModalOpen}
+        onCancel={() => setProfileModalOpen(false)}
+        footer={null}
+        width={520}
+        destroyOnClose
+        title={
+          <Space size={8}>
+            <UserOutlined style={{ color: '#2563eb' }} />
+            <span>Tài Khoản &amp; Bảo Mật</span>
+          </Space>
+        }
+      >
+        <Tabs
+          activeKey={profileModalTab}
+          onChange={(k) => setProfileModalTab(k as 'PROFILE' | 'PASSWORD')}
+          items={[
+            {
+              key: 'PROFILE',
+              label: (
+                <span>
+                  <UserOutlined style={{ marginRight: 6 }} />
+                  Hồ sơ cá nhân
+                </span>
+              ),
+              children: (
+                <Form form={profileForm} layout="vertical" onFinish={handleSaveProfile}>
+                  <div
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 10,
+                      padding: '10px 14px',
+                      marginBottom: 14,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <span>Vai trò hệ thống:</span>
+                    <Space>
+                      {getRoleBadge(role)}
+                      {user?.maPhong && <Tag color="geekblue">Phòng {user.maPhong}</Tag>}
+                    </Space>
+                  </div>
+
+                  <Form.Item label="Email đăng nhập" name="email">
+                    <Input prefix={<MailOutlined />} disabled />
+                  </Form.Item>
+
+                  <Form.Item
+                    label="Họ và tên"
+                    name="hoTen"
+                    rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
+                  >
+                    <Input prefix={<UserOutlined />} placeholder="Nhập họ và tên hiển thị" />
+                  </Form.Item>
+
+                  <Form.Item label="Số điện thoại" name="soDienThoai">
+                    <Input prefix={<PhoneOutlined />} placeholder="VD: 0901234567" />
+                  </Form.Item>
+
+                  <div style={{ textAlign: 'right', marginTop: 12 }}>
+                    <Space>
+                      <Button onClick={() => setProfileModalOpen(false)}>Đóng</Button>
+                      <Button type="primary" htmlType="submit" loading={profileSaving}>
+                        Lưu thông tin
+                      </Button>
+                    </Space>
+                  </div>
+                </Form>
+              ),
+            },
+            {
+              key: 'PASSWORD',
+              label: (
+                <span>
+                  <LockOutlined style={{ marginRight: 6 }} />
+                  Đổi mật khẩu
+                </span>
+              ),
+              children: (
+                <Form form={passwordForm} layout="vertical" onFinish={handleChangePassword}>
+                  <Form.Item
+                    label="Mật khẩu hiện tại"
+                    name="matKhauCu"
+                    rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại!' }]}
+                  >
+                    <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu đang dùng" />
+                  </Form.Item>
+
+                  <Form.Item
+                    label="Mật khẩu mới"
+                    name="matKhauMoi"
+                    rules={[
+                      { required: true, message: 'Vui lòng nhập mật khẩu mới!' },
+                      { min: 6, message: 'Mật khẩu mới phải có ít nhất 6 ký tự!' },
+                    ]}
+                  >
+                    <Input.Password prefix={<LockOutlined />} placeholder="Ít nhất 6 ký tự" />
+                  </Form.Item>
+
+                  <Form.Item
+                    label="Xác nhận mật khẩu mới"
+                    name="confirmPassword"
+                    dependencies={['matKhauMoi']}
+                    rules={[
+                      { required: true, message: 'Vui lòng xác nhận lại mật khẩu mới!' },
+                      ({ getFieldValue }) => ({
+                        validator(_, value) {
+                          if (!value || getFieldValue('matKhauMoi') === value) {
+                            return Promise.resolve();
+                          }
+                          return Promise.reject(new Error('Mật khẩu xác nhận không khớp!'));
+                        },
+                      }),
+                    ]}
+                  >
+                    <Input.Password prefix={<LockOutlined />} placeholder="Nhập lại mật khẩu mới" />
+                  </Form.Item>
+
+                  <div style={{ textAlign: 'right', marginTop: 12 }}>
+                    <Space>
+                      <Button onClick={() => setProfileModalOpen(false)}>Đóng</Button>
+                      <Button type="primary" htmlType="submit" loading={passwordSaving}>
+                        Cập nhật mật khẩu
+                      </Button>
+                    </Space>
+                  </div>
+                </Form>
+              ),
+            },
+          ]}
+        />
       </Modal>
     </Layout>
   );

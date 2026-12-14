@@ -42,6 +42,8 @@ class HoaDonServiceTest {
     @Mock private ChiSoDienNuocRepository chiSoDienNuocRepository;
     @Mock private DichVuPhongRepository dichVuPhongRepository;
     @Mock private YeuCauSuaChuaRepository yeuCauSuaChuaRepository;
+    @Mock private ThongBaoService thongBaoService;
+    @Mock private NguoiDungRepository nguoiDungRepository;
 
     @InjectMocks
     private HoaDonServiceImpl hoaDonService;
@@ -305,5 +307,50 @@ class HoaDonServiceTest {
         assertEquals(TrangThaiHoaDon.DA_HUY, cancelled.getTrangThai());
         assertNull(linkedRepair.getHoaDon());
         verify(yeuCauSuaChuaRepository).save(linkedRepair);
+    }
+
+    @Test
+    @DisplayName("Gửi nhắc nợ hóa đơn còn nợ -> Lưu thông báo NHAC_NO_HOA_DON và gửi Gmail cho khách thuê")
+    void guiNhacNo_UnpaidInvoice_SendsNotificationAndEmail() {
+        HoaDon hd = HoaDon.builder()
+                .id(300L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).tongTien(BigDecimal.valueOf(4000000))
+                .hanThanhToan(java.time.LocalDate.of(2026, 12, 5))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN).build();
+        NguoiDung manager = NguoiDung.builder().id(2L).email("quanly@phongtro.com").hoTen("Nguyễn Văn Quản").build();
+
+        when(hoaDonRepository.findById(300L)).thenReturn(Optional.of(hd));
+        when(thanhToanRepository.sumSoTienByHoaDonId(300L)).thenReturn(BigDecimal.valueOf(1000000));
+        when(nguoiDungRepository.findByEmail("quanly@phongtro.com")).thenReturn(Optional.of(manager));
+
+        String result = hoaDonService.guiNhacNo(300L, null, "quanly@phongtro.com");
+
+        assertTrue(result.contains("A101"));
+        assertTrue(result.contains("Lê Hoàng Nam"));
+        verify(thongBaoService).notifyPaymentEventToTenants(
+                eq(hd),
+                eq("NHAC_NO_HOA_DON"),
+                contains("HD-202612-A101"),
+                contains("3.000.000 đ"),
+                eq(manager)
+        );
+    }
+
+    @Test
+    @DisplayName("CHẶN gửi nhắc nợ cho hóa đơn đã thanh toán đủ hoặc đã hủy")
+    void guiNhacNo_PaidOrCancelled_ThrowsBusinessException() {
+        HoaDon hdPaid = HoaDon.builder()
+                .id(301L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .tongTien(BigDecimal.valueOf(3500000)).trangThai(TrangThaiHoaDon.DA_THANH_TOAN).build();
+
+        when(hoaDonRepository.findById(301L)).thenReturn(Optional.of(hdPaid));
+        when(thanhToanRepository.sumSoTienByHoaDonId(301L)).thenReturn(BigDecimal.valueOf(3500000));
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> hoaDonService.guiNhacNo(301L, "Nhắc thử", "quanly@phongtro.com")
+        );
+        assertTrue(ex.getMessage().contains("đã thanh toán đủ hoặc đã hủy"));
+        verify(thongBaoService, never()).notifyPaymentEventToTenants(any(), anyString(), anyString(), anyString(), any());
     }
 }

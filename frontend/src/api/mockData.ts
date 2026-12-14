@@ -635,9 +635,22 @@ export interface ChiTietKhoanThu {
   thanhTien: number;
 }
 
+export type TrangThaiThanhToan =
+  | 'THANH_CONG'
+  | 'CHO_XAC_NHAN'
+  | 'CHO_THANH_TOAN'
+  | 'TU_CHOI'
+  | 'THAT_BAI';
+
 export interface LichSuThanhToanItem {
   id: number;
   hoaDonId: number;
+  maHoaDon?: string;
+  maPhong?: string;
+  tenNguoiThue?: string;
+  thang?: number;
+  nam?: number;
+  conLaiHoaDon?: number;
   soTien: number;
   ngayThanhToan: string;
   phuongThuc: 'TIEN_MAT' | 'CHUYEN_KHOAN' | 'VI_DIEN_TU';
@@ -645,6 +658,11 @@ export interface LichSuThanhToanItem {
   maGiaoDich?: string;
   nguoiXacNhan: string;
   ghiChu?: string;
+  trangThai?: TrangThaiThanhToan;
+  kenhThanhToan?: 'TRUC_TIEP' | 'VNPAY' | 'VIETQR' | string;
+  anhBienLai?: string;
+  lyDoTuChoi?: string;
+  ngayDuyet?: string;
 }
 
 export interface HoaDonItem {
@@ -668,6 +686,7 @@ export interface HoaDonItem {
   trangThai: TrangThaiHoaDon;
   hanThanhToan: string;
   ngayTao: string;
+  soPhieuChoDuyet?: number;
   chiTiet: ChiTietKhoanThu[];
   lichSuThanhToan?: LichSuThanhToanItem[];
   ghiChu?: string;
