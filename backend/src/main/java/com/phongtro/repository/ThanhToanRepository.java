@@ -8,12 +8,15 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 @Repository
 public interface ThanhToanRepository extends JpaRepository<ThanhToan, Long> {
     List<ThanhToan> findByHoaDonIdOrderByNgayThanhToanDesc(Long hoaDonId);
+
+    List<ThanhToan> findByHoaDonIdInOrderByNgayThanhToanDesc(Collection<Long> hoaDonIds);
 
     @Query("SELECT COALESCE(SUM(t.soTien), 0) FROM ThanhToan t WHERE t.hoaDon.id = :hoaDonId AND (t.trangThai IS NULL OR t.trangThai = com.phongtro.enums.TrangThaiThanhToan.THANH_CONG)")
     BigDecimal sumSoTienByHoaDonId(@Param("hoaDonId") Long hoaDonId);

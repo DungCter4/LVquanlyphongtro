@@ -27,8 +27,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -56,9 +58,8 @@ public class HoaDonServiceImpl implements HoaDonService {
     private final NguoiDungRepository nguoiDungRepository;
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public List<HoaDonResponse> getAll(Long phongId, TrangThaiHoaDon trangThai, Integer thang, Integer nam) {
-        syncOverdueInvoices();
         List<HoaDon> list;
         if (phongId != null) {
             list = hoaDonRepository.findByPhongId(phongId);
@@ -70,12 +71,12 @@ public class HoaDonServiceImpl implements HoaDonService {
             list = hoaDonRepository.findAll();
         }
 
-        return list.stream()
+        List<HoaDon> filtered = list.stream()
                 .filter(h -> trangThai == null || h.getTrangThai() == trangThai)
                 .filter(h -> thang == null || h.getThang().equals(thang))
                 .filter(h -> nam == null || h.getNam().equals(nam))
-                .map(this::toResponse)
                 .toList();
+        return toResponseList(filtered);
     }
 
     @Override
@@ -500,14 +501,57 @@ public class HoaDonServiceImpl implements HoaDonService {
         return Math.max(1, residentIds.size());
     }
 
+    private List<HoaDonResponse> toResponseList(List<HoaDon> invoices) {
+        if (invoices == null || invoices.isEmpty()) {
+            return List.of();
+        }
+        if (invoices.size() == 1) {
+            return List.of(toResponse(invoices.get(0)));
+        }
+
+        List<Long> ids = invoices.stream().map(HoaDon::getId).toList();
+        Map<Long, List<ChiTietHoaDon>> detailsByInvoice = chiTietHoaDonRepository.findByHoaDonIdIn(ids)
+                .stream()
+                .collect(Collectors.groupingBy(d -> d.getHoaDon().getId()));
+        Map<Long, List<ThanhToan>> paymentsByInvoice = thanhToanRepository.findByHoaDonIdInOrderByNgayThanhToanDesc(ids)
+                .stream()
+                .collect(Collectors.groupingBy(t -> t.getHoaDon().getId()));
+
+        List<HoaDonResponse> responses = new ArrayList<>(invoices.size());
+        for (HoaDon hd : invoices) {
+            List<ChiTietHoaDon> rawDetails = detailsByInvoice.getOrDefault(hd.getId(), List.of());
+            List<ThanhToan> rawPayments = paymentsByInvoice.getOrDefault(hd.getId(), List.of());
+            BigDecimal daThanhToan = rawPayments.stream()
+                    .filter(t -> t.getSoTien() != null && (t.getTrangThai() == null || t.getTrangThai() == TrangThaiThanhToan.THANH_CONG))
+                    .map(ThanhToan::getSoTien)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            responses.add(buildHoaDonResponse(hd, rawDetails, rawPayments, daThanhToan));
+        }
+        return responses;
+    }
+
     private HoaDonResponse toResponse(HoaDon hd) {
         BigDecimal daThanhToan = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
         if (daThanhToan == null) daThanhToan = BigDecimal.ZERO;
+
+        List<ChiTietHoaDon> rawDetails = chiTietHoaDonRepository.findByHoaDonId(hd.getId());
+        if (rawDetails.isEmpty() && hd.getChiTietList() != null && !hd.getChiTietList().isEmpty()) {
+            rawDetails = hd.getChiTietList();
+        }
+        List<ThanhToan> rawPayments = thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(hd.getId());
+        return buildHoaDonResponse(hd, rawDetails, rawPayments, daThanhToan);
+    }
+
+    private HoaDonResponse buildHoaDonResponse(
+            HoaDon hd,
+            List<ChiTietHoaDon> rawDetails,
+            List<ThanhToan> rawPayments,
+            BigDecimal daThanhToan
+    ) {
         BigDecimal conLai = hd.getTongTien().subtract(daThanhToan);
         if (conLai.compareTo(BigDecimal.ZERO) < 0) conLai = BigDecimal.ZERO;
 
-        List<ChiTietHoaDonDTO> chiTiet = chiTietHoaDonRepository.findByHoaDonId(hd.getId())
-                .stream()
+        List<ChiTietHoaDonDTO> chiTiet = rawDetails.stream()
                 .map(ct -> ChiTietHoaDonDTO.builder()
                         .id(ct.getId())
                         .loai(ct.getLoai())
@@ -517,18 +561,6 @@ public class HoaDonServiceImpl implements HoaDonService {
                         .thanhTien(ct.getThanhTien())
                         .build())
                 .toList();
-        if (chiTiet.isEmpty() && hd.getChiTietList() != null && !hd.getChiTietList().isEmpty()) {
-            chiTiet = hd.getChiTietList().stream()
-                    .map(ct -> ChiTietHoaDonDTO.builder()
-                            .id(ct.getId())
-                            .loai(ct.getLoai())
-                            .moTa(ct.getMoTa())
-                            .soLuong(ct.getSoLuong())
-                            .donGia(ct.getDonGia())
-                            .thanhTien(ct.getThanhTien())
-                            .build())
-                    .toList();
-        }
         BigDecimal tienSuaChua = chiTiet.stream()
                 .filter(ct -> "SUA_CHUA".equals(ct.getLoai()) && ct.getThanhTien() != null)
                 .map(ChiTietHoaDonDTO::getThanhTien)
@@ -538,8 +570,7 @@ public class HoaDonServiceImpl implements HoaDonService {
         String tenNguoiThue = daiDien != null ? daiDien.getHoTen() : "Khách thuê";
         BigDecimal finalConLai = conLai;
 
-        List<ThanhToanResponse> lichSu = thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(hd.getId())
-                .stream()
+        List<ThanhToanResponse> lichSu = rawPayments.stream()
                 .map(tt -> ThanhToanResponse.builder()
                         .id(tt.getId())
                         .hoaDonId(hd.getId())

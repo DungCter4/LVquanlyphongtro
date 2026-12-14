@@ -36,6 +36,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -46,6 +47,9 @@ public class PhongServiceImpl implements PhongService {
 
     private static final List<TrangThaiHopDong> BLOCKING_CONTRACT_STATUSES =
             List.of(TrangThaiHopDong.DANG_HIEU_LUC, TrangThaiHopDong.SAP_HET_HAN, TrangThaiHopDong.CHO_HIEU_LUC);
+
+    private static final List<TrangThaiHopDong> DETAIL_CONTRACT_STATUSES =
+            List.of(TrangThaiHopDong.DANG_HIEU_LUC, TrangThaiHopDong.SAP_HET_HAN, TrangThaiHopDong.CHO_HIEU_LUC, TrangThaiHopDong.DA_HET_HAN);
 
     private static final Set<String> ALLOWED_IMAGE_EXTENSIONS = Set.of(".jpg", ".jpeg", ".png", ".webp", ".gif");
     private static final Path ROOM_UPLOAD_DIR = Paths.get("uploads", "rooms").toAbsolutePath().normalize();
@@ -62,18 +66,16 @@ public class PhongServiceImpl implements PhongService {
     @Override
     @Transactional(readOnly = true)
     public List<PhongResponse> getAll(Long khuNhaId, TrangThaiPhong trangThai) {
-        return fetchFilteredRooms(khuNhaId, trangThai).stream()
-                .map(p -> toResponse(p, true))
-                .toList();
+        return toResponseList(fetchFilteredRooms(khuNhaId, trangThai), true);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PhongResponse> getPublicRooms(Long khuNhaId, TrangThaiPhong trangThai) {
-        return fetchFilteredRooms(khuNhaId, trangThai).stream()
+        List<Phong> rooms = fetchFilteredRooms(khuNhaId, trangThai).stream()
                 .filter(p -> p.getTrangThai() != TrangThaiPhong.NGUNG_SU_DUNG)
-                .map(p -> toResponse(p, false))
                 .toList();
+        return toResponseList(rooms, false);
     }
 
     private List<Phong> fetchFilteredRooms(Long khuNhaId, TrangThaiPhong trangThai) {
@@ -90,11 +92,20 @@ public class PhongServiceImpl implements PhongService {
     @Override
     @Transactional(readOnly = true)
     public List<PhongResponse> getAvailableRoomsForContract() {
-        return phongRepository.findByTrangThai(TrangThaiPhong.TRONG)
+        List<Phong> vacantRooms = phongRepository.findByTrangThai(TrangThaiPhong.TRONG);
+        if (vacantRooms.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> vacantIds = vacantRooms.stream().map(Phong::getId).toList();
+        Set<Long> blockedRoomIds = hopDongRepository
+                .findByPhongIdInAndTrangThaiIn(vacantIds, BLOCKING_CONTRACT_STATUSES)
                 .stream()
-                .filter(p -> !hopDongRepository.existsByPhongIdAndTrangThaiIn(p.getId(), BLOCKING_CONTRACT_STATUSES))
-                .map(p -> toResponse(p, true))
+                .map(hd -> hd.getPhong().getId())
+                .collect(Collectors.toSet());
+        List<Phong> available = vacantRooms.stream()
+                .filter(p -> !blockedRoomIds.contains(p.getId()))
                 .toList();
+        return toResponseList(available, true);
     }
 
     @Override
@@ -417,17 +428,96 @@ public class PhongServiceImpl implements PhongService {
         return toResponse(phong, true);
     }
 
-    private PhongResponse toResponse(Phong phong, boolean includeOccupants) {
-        List<String> nguoiDangO = Collections.emptyList();
-        List<ThanhVienPhongDTO> danhSachNguoiO = Collections.emptyList();
-        Long nguoiDaiDienId = null;
-        String nguoiDaiDienTen = null;
-        int soNguoiHienTai = 0;
-        HopDongHienTaiDTO hopDongHienTai = null;
-        List<DichVuPhongDTO> danhSachDichVu = Collections.emptyList();
+    private List<PhongResponse> toResponseList(List<Phong> rooms, boolean includeOccupants) {
+        if (rooms == null || rooms.isEmpty()) {
+            return Collections.emptyList();
+        }
+        if (rooms.size() == 1) {
+            return List.of(toResponse(rooms.get(0), includeOccupants));
+        }
+
+        List<Long> roomIds = rooms.stream().map(Phong::getId).toList();
+        Map<Long, List<HinhAnhPhong>> imagesByRoom = hinhAnhPhongRepository
+                .findByPhongIdInOrderByLaAnhBiaDescThuTuAscIdAsc(roomIds)
+                .stream()
+                .collect(Collectors.groupingBy(img -> img.getPhong().getId()));
+        Map<Long, List<TaiSanPhong>> assetsByRoom = taiSanPhongRepository
+                .findByPhongIdIn(roomIds)
+                .stream()
+                .collect(Collectors.groupingBy(tsp -> tsp.getPhong().getId()));
+
+        Map<Long, HopDong> selectedContractByRoom = Collections.emptyMap();
+        Map<Long, List<HopDongNguoiThue>> membersByContract = Collections.emptyMap();
+        Map<Long, List<DichVuPhong>> servicesByRoom = Collections.emptyMap();
 
         if (includeOccupants) {
-            Optional<HopDong> activeContractOpt = hopDongRepository
+            Map<Long, List<HopDong>> contractsByRoom = hopDongRepository
+                    .findByPhongIdInAndTrangThaiIn(roomIds, DETAIL_CONTRACT_STATUSES)
+                    .stream()
+                    .collect(Collectors.groupingBy(hd -> hd.getPhong().getId()));
+
+            Map<Long, HopDong> chosen = new HashMap<>();
+            List<Long> selectedContractIds = new ArrayList<>();
+            for (Phong p : rooms) {
+                List<HopDong> roomContracts = contractsByRoom.getOrDefault(p.getId(), Collections.emptyList());
+                Optional<HopDong> picked = roomContracts.stream()
+                        .filter(hd -> BLOCKING_CONTRACT_STATUSES.contains(hd.getTrangThai()))
+                        .findFirst();
+                if (picked.isEmpty() && (p.getTrangThai() == TrangThaiPhong.DANG_THUE
+                        || p.getTrangThai() == TrangThaiPhong.CHO_THANH_LY)) {
+                    picked = roomContracts.stream()
+                            .filter(hd -> hd.getTrangThai() == TrangThaiHopDong.DA_HET_HAN)
+                            .max(Comparator.comparing(HopDong::getId));
+                }
+                if (picked.isPresent()) {
+                    HopDong hd = picked.get();
+                    chosen.put(p.getId(), hd);
+                    selectedContractIds.add(hd.getId());
+                }
+            }
+            selectedContractByRoom = chosen;
+
+            if (!selectedContractIds.isEmpty()) {
+                membersByContract = hopDongNguoiThueRepository
+                        .findByHopDongIdIn(selectedContractIds)
+                        .stream()
+                        .collect(Collectors.groupingBy(m -> m.getHopDong().getId()));
+            }
+            servicesByRoom = dichVuPhongRepository
+                    .findByPhongIdInAndNgayKetThucIsNull(roomIds)
+                    .stream()
+                    .collect(Collectors.groupingBy(dvp -> dvp.getPhong().getId()));
+        }
+
+        List<PhongResponse> responses = new ArrayList<>(rooms.size());
+        for (Phong p : rooms) {
+            HopDong hd = includeOccupants ? selectedContractByRoom.get(p.getId()) : null;
+            List<HopDongNguoiThue> members = (hd != null)
+                    ? membersByContract.getOrDefault(hd.getId(), Collections.emptyList())
+                    : Collections.emptyList();
+            List<DichVuPhong> roomServices = includeOccupants
+                    ? servicesByRoom.getOrDefault(p.getId(), Collections.emptyList())
+                    : Collections.emptyList();
+            responses.add(buildPhongResponse(
+                    p,
+                    includeOccupants,
+                    Optional.ofNullable(hd),
+                    members,
+                    roomServices,
+                    imagesByRoom.getOrDefault(p.getId(), Collections.emptyList()),
+                    assetsByRoom.getOrDefault(p.getId(), Collections.emptyList())
+            ));
+        }
+        return responses;
+    }
+
+    private PhongResponse toResponse(Phong phong, boolean includeOccupants) {
+        Optional<HopDong> activeContractOpt = Optional.empty();
+        List<HopDongNguoiThue> members = Collections.emptyList();
+        List<DichVuPhong> roomServices = Collections.emptyList();
+
+        if (includeOccupants) {
+            activeContractOpt = hopDongRepository
                     .findFirstByPhongIdAndTrangThaiIn(phong.getId(), BLOCKING_CONTRACT_STATUSES);
 
             if (activeContractOpt.isEmpty() && (phong.getTrangThai() == TrangThaiPhong.DANG_THUE
@@ -437,6 +527,37 @@ public class PhongServiceImpl implements PhongService {
                         .max(Comparator.comparing(HopDong::getId));
             }
 
+            if (activeContractOpt.isPresent()) {
+                members = hopDongNguoiThueRepository.findByHopDongId(activeContractOpt.get().getId());
+            }
+            roomServices = dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(phong.getId());
+        }
+
+        List<HinhAnhPhong> imageEntities = hinhAnhPhongRepository
+                .findByPhongIdOrderByLaAnhBiaDescThuTuAscIdAsc(phong.getId());
+        List<TaiSanPhong> assets = taiSanPhongRepository.findByPhongId(phong.getId());
+
+        return buildPhongResponse(phong, includeOccupants, activeContractOpt, members, roomServices, imageEntities, assets);
+    }
+
+    private PhongResponse buildPhongResponse(
+            Phong phong,
+            boolean includeOccupants,
+            Optional<HopDong> activeContractOpt,
+            List<HopDongNguoiThue> members,
+            List<DichVuPhong> roomServices,
+            List<HinhAnhPhong> imageEntities,
+            List<TaiSanPhong> assets
+    ) {
+        List<String> nguoiDangO = Collections.emptyList();
+        List<ThanhVienPhongDTO> danhSachNguoiO = Collections.emptyList();
+        Long nguoiDaiDienId = null;
+        String nguoiDaiDienTen = null;
+        int soNguoiHienTai = 0;
+        HopDongHienTaiDTO hopDongHienTai = null;
+        List<DichVuPhongDTO> danhSachDichVu = Collections.emptyList();
+
+        if (includeOccupants) {
             if (activeContractOpt.isPresent()) {
                 HopDong hd = activeContractOpt.get();
                 hopDongHienTai = HopDongHienTaiDTO.builder()
@@ -469,7 +590,6 @@ public class PhongServiceImpl implements PhongService {
                             .build());
                 }
 
-                List<HopDongNguoiThue> members = hopDongNguoiThueRepository.findByHopDongId(hd.getId());
                 for (HopDongNguoiThue m : members) {
                     NguoiThue nt = m.getNguoiThue();
                     if (nt == null || memberMap.containsKey(nt.getId())) {
@@ -495,7 +615,6 @@ public class PhongServiceImpl implements PhongService {
                 soNguoiHienTai = danhSachNguoiO.size();
             }
 
-            List<DichVuPhong> roomServices = dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(phong.getId());
             if (roomServices != null && !roomServices.isEmpty()) {
                 List<DichVuPhongDTO> mappedServices = new ArrayList<>();
                 for (DichVuPhong dvp : roomServices) {
@@ -527,8 +646,6 @@ public class PhongServiceImpl implements PhongService {
             }
         }
 
-        List<HinhAnhPhong> imageEntities = hinhAnhPhongRepository
-                .findByPhongIdOrderByLaAnhBiaDescThuTuAscIdAsc(phong.getId());
         List<HinhAnhPhongDTO> hinhAnhList = imageEntities.stream()
                 .map(img -> HinhAnhPhongDTO.builder()
                         .id(img.getId())
@@ -547,7 +664,6 @@ public class PhongServiceImpl implements PhongService {
         List<NoiThatPhongDTO> danhSachNoiThat = new ArrayList<>();
         Set<String> seenNames = new LinkedHashSet<>();
 
-        List<TaiSanPhong> assets = taiSanPhongRepository.findByPhongId(phong.getId());
         for (TaiSanPhong tsp : assets) {
             if (tsp.getTaiSan() != null) {
                 String name = tsp.getTaiSan().getTenTaiSan();

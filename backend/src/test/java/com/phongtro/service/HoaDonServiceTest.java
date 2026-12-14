@@ -353,4 +353,40 @@ class HoaDonServiceTest {
         assertTrue(ex.getMessage().contains("đã thanh toán đủ hoặc đã hủy"));
         verify(thongBaoService, never()).notifyPaymentEventToTenants(any(), anyString(), anyString(), anyString(), any());
     }
+
+    @Test
+    @DisplayName("Danh sách nhiều hóa đơn nạp batch chi tiết/thanh toán và tính đúng đã thu, còn nợ, chờ duyệt")
+    void getAllInvoices_BatchFetchesPaymentsAndDetails() {
+        HoaDon hd1 = HoaDon.builder()
+                .id(1L).maHoaDon("INV-01").hopDong(hopDong).phong(phongA101)
+                .thang(11).nam(2026).tongTien(BigDecimal.valueOf(4000000))
+                .trangThai(TrangThaiHoaDon.THANH_TOAN_MOT_PHAN).build();
+        HoaDon hd2 = HoaDon.builder()
+                .id(2L).maHoaDon("INV-02").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN).build();
+
+        ThanhToan ttOk = ThanhToan.builder()
+                .id(10L).hoaDon(hd1).soTien(BigDecimal.valueOf(1500000))
+                .trangThai(com.phongtro.enums.TrangThaiThanhToan.THANH_CONG)
+                .phuongThuc(PhuongThucThanhToan.CHUYEN_KHOAN).build();
+        ThanhToan ttPending = ThanhToan.builder()
+                .id(11L).hoaDon(hd2).soTien(BigDecimal.valueOf(3500000))
+                .trangThai(com.phongtro.enums.TrangThaiThanhToan.CHO_XAC_NHAN)
+                .phuongThuc(PhuongThucThanhToan.CHUYEN_KHOAN).build();
+
+        when(hoaDonRepository.findAll()).thenReturn(List.of(hd1, hd2));
+        when(chiTietHoaDonRepository.findByHoaDonIdIn(List.of(1L, 2L))).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdInOrderByNgayThanhToanDesc(List.of(1L, 2L)))
+                .thenReturn(List.of(ttOk, ttPending));
+
+        List<HoaDonResponse> list = hoaDonService.getAll(null, null, null, null);
+
+        assertEquals(2, list.size());
+        assertEquals(0, BigDecimal.valueOf(1500000).compareTo(list.get(0).getDaThanhToan()));
+        assertEquals(0, BigDecimal.valueOf(2500000).compareTo(list.get(0).getConLai()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(list.get(1).getDaThanhToan()));
+        assertEquals(1, list.get(1).getSoPhieuChoDuyet());
+        verify(thanhToanRepository, never()).sumSoTienByHoaDonId(anyLong());
+    }
 }

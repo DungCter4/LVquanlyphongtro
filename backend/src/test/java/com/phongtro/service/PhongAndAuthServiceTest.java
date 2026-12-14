@@ -408,4 +408,41 @@ class PhongAndAuthServiceTest {
         );
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatus());
     }
+
+    @Test
+    @DisplayName("Danh sách nhiều phòng sử dụng truy vấn batch (chống N+1) và ánh xạ đúng ảnh/tài sản/cư dân")
+    void getAllRooms_BatchFetchesRelationsInConstantQueries() {
+        KhuNha khuA = KhuNha.builder().id(1L).tenKhu("Khu A").build();
+        Phong p1 = Phong.builder()
+                .id(1L).khuNha(khuA).maPhong("A101").tenPhong("Phòng A101")
+                .giaThue(BigDecimal.valueOf(3500000)).trangThai(TrangThaiPhong.DANG_THUE).build();
+        Phong p2 = Phong.builder()
+                .id(2L).khuNha(khuA).maPhong("A102").tenPhong("Phòng A102")
+                .giaThue(BigDecimal.valueOf(3200000)).trangThai(TrangThaiPhong.TRONG).build();
+
+        NguoiThue rep = NguoiThue.builder().id(10L).hoTen("Nguyễn An").soDienThoai("090111222").cccd("079001").build();
+        HopDong hd1 = HopDong.builder()
+                .id(50L).maHopDong("HD-01").phong(p1).nguoiDaiDien(rep)
+                .tienThue(BigDecimal.valueOf(3500000)).tienCoc(BigDecimal.valueOf(7000000))
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC).build();
+        HinhAnhPhong img1 = HinhAnhPhong.builder()
+                .id(100L).phong(p1).url("/images/a101.jpg").laAnhBia(true).thuTu(1).build();
+
+        when(phongRepository.findAll()).thenReturn(List.of(p1, p2));
+        when(hinhAnhPhongRepository.findByPhongIdInOrderByLaAnhBiaDescThuTuAscIdAsc(anyList())).thenReturn(List.of(img1));
+        when(taiSanPhongRepository.findByPhongIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(hopDongRepository.findByPhongIdInAndTrangThaiIn(anyList(), anyList())).thenReturn(List.of(hd1));
+        when(hopDongNguoiThueRepository.findByHopDongIdIn(anyList())).thenReturn(Collections.emptyList());
+        when(dichVuPhongRepository.findByPhongIdInAndNgayKetThucIsNull(anyList())).thenReturn(Collections.emptyList());
+
+        List<PhongResponse> res = phongService.getAll(null, null);
+
+        assertEquals(2, res.size());
+        assertEquals("A101", res.get(0).getMaPhong());
+        assertEquals("Nguyễn An", res.get(0).getNguoiDaiDienTen());
+        assertEquals("/images/a101.jpg", res.get(0).getHinhAnh());
+        assertEquals("A102", res.get(1).getMaPhong());
+        verify(hinhAnhPhongRepository).findByPhongIdInOrderByLaAnhBiaDescThuTuAscIdAsc(List.of(1L, 2L));
+        verify(hopDongRepository).findByPhongIdInAndTrangThaiIn(eq(List.of(1L, 2L)), anyList());
+    }
 }
