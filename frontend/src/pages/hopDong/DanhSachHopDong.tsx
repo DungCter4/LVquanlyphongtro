@@ -92,6 +92,8 @@ export const DanhSachHopDong: React.FC = () => {
   };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [depositManuallyEdited, setDepositManuallyEdited] = useState(false);
+  const [bookingDepositHint, setBookingDepositHint] = useState<number | null>(null);
   const [viewContract, setViewContract] = useState<HopDongItem | null>(null);
   const [editContract, setEditContract] = useState<HopDongItem | null>(null);
   const [renewContract, setRenewContract] = useState<HopDongItem | null>(null);
@@ -146,18 +148,16 @@ export const DanhSachHopDong: React.FC = () => {
           ? availableRooms.find((r) => r.id === filterPhongId) || availableRooms[0]
           : availableRooms[0];
     const startDate = dayjs();
+    const defaultRent = prefilledRoom ? prefilledRoom.giaThue : 3500000;
+    setDepositManuallyEdited(false);
+    setBookingDepositHint(prefillTienCoc && prefillTienCoc > 0 ? prefillTienCoc : null);
     form.setFieldsValue({
       phongId: prefilledRoom ? prefilledRoom.id : undefined,
       nguoiDaiDienId: prefillTenantId,
       thanhVienIds: [],
       dates: [startDate, startDate.add(1, 'year')],
-      tienThue: prefilledRoom ? prefilledRoom.giaThue : 3500000,
-      tienCoc:
-        prefillTienCoc !== undefined
-          ? prefillTienCoc
-          : prefilledRoom
-            ? prefilledRoom.giaThue * 2
-            : 7000000,
+      tienThue: defaultRent,
+      tienCoc: defaultRent * 2,
       chuKyThanhToan: 1,
       ngayThanhToanHangThang: 5,
       trangThai: TrangThaiHopDong.DANG_HIEU_LUC,
@@ -181,11 +181,18 @@ export const DanhSachHopDong: React.FC = () => {
   const handleRoomChange = (phongId: number) => {
     const selected = phongList.find((p) => p.id === phongId);
     if (selected) {
+      setDepositManuallyEdited(false);
       form.setFieldsValue({
         tienThue: selected.giaThue,
         tienCoc: selected.giaThue * 2,
         thanhVienIds: [],
       });
+    }
+  };
+
+  const handleCreateRentChange = (val: number | null) => {
+    if (!depositManuallyEdited && typeof val === 'number' && val >= 0) {
+      form.setFieldValue('tienCoc', val * 2);
     }
   };
 
@@ -966,10 +973,13 @@ export const DanhSachHopDong: React.FC = () => {
                   name="tienThue"
                   rules={[{ required: true, message: 'Vui lòng nhập tiền thuê' }]}
                 >
-                  <InputNumber
+                  <InputNumber<number>
                     style={{ width: '100%' }}
+                    min={0}
                     step={100000}
                     formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                    parser={(val) => Number((val || '').replace(/[^\d]/g, ''))}
+                    onChange={(val) => handleCreateRentChange(typeof val === 'number' ? val : null)}
                   />
                 </Form.Item>
               </Col>
@@ -978,11 +988,19 @@ export const DanhSachHopDong: React.FC = () => {
                   label="Tiền cọc giữ chân (VNĐ)"
                   name="tienCoc"
                   rules={[{ required: true, message: 'Vui lòng nhập tiền cọc' }]}
+                  extra={
+                    bookingDepositHint
+                      ? `Mặc định 2× giá thuê (khách đã cọc giữ chỗ ${new Intl.NumberFormat('vi-VN').format(bookingDepositHint)} đ — có thể sửa)`
+                      : 'Mặc định 2× giá thuê phòng (Admin/Quản lý có thể sửa)'
+                  }
                 >
-                  <InputNumber
+                  <InputNumber<number>
                     style={{ width: '100%' }}
+                    min={0}
                     step={100000}
                     formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
+                    parser={(val) => Number((val || '').replace(/[^\d]/g, ''))}
+                    onChange={() => setDepositManuallyEdited(true)}
                   />
                 </Form.Item>
               </Col>
