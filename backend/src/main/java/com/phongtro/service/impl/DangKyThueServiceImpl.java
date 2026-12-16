@@ -196,8 +196,10 @@ public class DangKyThueServiceImpl implements DangKyThueService {
     public void delete(Long id) {
         DangKyThue booking = dangKyThueRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Đăng ký thuê", id));
-        if (booking.getTrangThai() != TrangThaiDangKy.DA_HUY) {
-            throw new BusinessException("Chỉ được xóa các đơn đăng ký thuê đã ở trạng thái Đã hủy!");
+        if (booking.getTrangThai() != TrangThaiDangKy.DA_HUY
+                && booking.getTrangThai() != TrangThaiDangKy.DA_LAP_HOP_DONG) {
+            throw new BusinessException(
+                    "Chỉ được xóa các đơn đã lập hợp đồng hoặc đã hủy! Với đơn đang giữ cọc/chờ xử lý, vui lòng bấm Hủy trước.");
         }
         dangKyThueRepository.delete(booking);
     }

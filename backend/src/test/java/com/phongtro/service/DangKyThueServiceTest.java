@@ -174,4 +174,23 @@ class DangKyThueServiceTest {
         assertEquals(TrangThaiPhong.TRONG, phongTrong.getTrangThai());
         verify(thongBaoService, times(2)).notifyBookingStatusToGuest(any(DangKyThue.class), anyString(), isNull());
     }
+
+    @Test
+    @DisplayName("Cho phép xóa đơn Đã lập HĐ / Đã hủy để dọn lịch sử; CHẶN xóa đơn đang giữ cọc/chờ xử lý")
+    void delete_CompletedBookingAllowed_ActiveDepositBlocked() {
+        DangKyThue doneBooking = DangKyThue.builder()
+                .id(20L).phong(phongTrong).trangThai(TrangThaiDangKy.DA_LAP_HOP_DONG).build();
+        DangKyThue activeDeposit = DangKyThue.builder()
+                .id(21L).phong(phongTrong).trangThai(TrangThaiDangKy.DA_COC).build();
+
+        when(dangKyThueRepository.findById(20L)).thenReturn(Optional.of(doneBooking));
+        when(dangKyThueRepository.findById(21L)).thenReturn(Optional.of(activeDeposit));
+
+        assertDoesNotThrow(() -> dangKyThueService.delete(20L));
+        verify(dangKyThueRepository).delete(doneBooking);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> dangKyThueService.delete(21L));
+        assertTrue(ex.getMessage().contains("bấm Hủy trước"));
+        verify(dangKyThueRepository, never()).delete(activeDeposit);
+    }
 }

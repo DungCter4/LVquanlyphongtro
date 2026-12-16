@@ -46,7 +46,7 @@ export const DanhSachDangKyThue: React.FC = () => {
 
   const [list, setList] = useState<DangKyThueItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>('ALL');
+  const [activeTab, setActiveTab] = useState<string>('ACTIVE');
   const [searchText, setSearchText] = useState('');
 
   const [depositItem, setDepositItem] = useState<DangKyThueItem | null>(null);
@@ -75,21 +75,34 @@ export const DanhSachDangKyThue: React.FC = () => {
   }, [loadBookings]);
 
   const counts = useMemo(() => {
+    const pending = list.filter((d) => d.trangThai === TrangThaiDangKy.CHO_XAC_NHAN).length;
+    const confirmed = list.filter((d) => d.trangThai === TrangThaiDangKy.DA_XAC_NHAN).length;
+    const deposited = list.filter((d) => d.trangThai === TrangThaiDangKy.DA_COC).length;
+    const contracted = list.filter((d) => d.trangThai === TrangThaiDangKy.DA_LAP_HOP_DONG).length;
+    const cancelled = list.filter((d) => d.trangThai === TrangThaiDangKy.DA_HUY).length;
     return {
       all: list.length,
-      pending: list.filter((d) => d.trangThai === TrangThaiDangKy.CHO_XAC_NHAN).length,
-      confirmed: list.filter((d) => d.trangThai === TrangThaiDangKy.DA_XAC_NHAN).length,
-      deposited: list.filter((d) => d.trangThai === TrangThaiDangKy.DA_COC).length,
-      doneOrCancelled: list.filter(
-        (d) => d.trangThai === TrangThaiDangKy.DA_LAP_HOP_DONG || d.trangThai === TrangThaiDangKy.DA_HUY
-      ).length,
+      active: pending + confirmed + deposited,
+      pending,
+      confirmed,
+      deposited,
+      contracted,
+      cancelled,
+      doneOrCancelled: contracted + cancelled,
     };
   }, [list]);
 
   const filteredList = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     return list.filter((item) => {
-      const matchTab = activeTab === 'ALL' || item.trangThai === activeTab;
+      const matchTab =
+        activeTab === 'ALL'
+          ? true
+          : activeTab === 'ACTIVE'
+            ? item.trangThai === TrangThaiDangKy.CHO_XAC_NHAN ||
+              item.trangThai === TrangThaiDangKy.DA_XAC_NHAN ||
+              item.trangThai === TrangThaiDangKy.DA_COC
+            : item.trangThai === activeTab;
       const matchSearch =
         !q ||
         item.maPhong.toLowerCase().includes(q) ||
@@ -334,16 +347,23 @@ export const DanhSachDangKyThue: React.FC = () => {
                 Hủy
               </Button>
             )}
-          {isManagerOrAdmin && rec.trangThai === TrangThaiDangKy.DA_HUY && (
-            <Popconfirm
-              title="Xóa đơn đăng ký đã hủy?"
-              onConfirm={() => handleDelete(rec.id)}
-              okText="Xóa"
-              cancelText="Không"
-            >
-              <Button size="small" danger icon={<DeleteOutlined />} />
-            </Popconfirm>
-          )}
+          {isManagerOrAdmin &&
+            (rec.trangThai === TrangThaiDangKy.DA_HUY ||
+              rec.trangThai === TrangThaiDangKy.DA_LAP_HOP_DONG) && (
+              <Popconfirm
+                title="Xóa lịch sử đơn đặt lịch này?"
+                description="Chỉ xóa bản ghi đặt lịch để dọn gọn danh sách, không ảnh hưởng hợp đồng hay phòng."
+                onConfirm={() => handleDelete(rec.id)}
+                okText="Xóa"
+                cancelText="Không"
+              >
+                <Tooltip title="Xóa bản ghi đặt lịch đã xong / đã hủy">
+                  <Button size="small" danger icon={<DeleteOutlined />}>
+                    Xóa
+                  </Button>
+                </Tooltip>
+              </Popconfirm>
+            )}
         </Space>
       ),
     },
@@ -418,12 +438,13 @@ export const DanhSachDangKyThue: React.FC = () => {
             onChange={setActiveTab}
             style={{ marginBottom: 0 }}
             items={[
-              { key: 'ALL', label: `Tất cả (${counts.all})` },
+              { key: 'ACTIVE', label: `Đang xử lý (${counts.active})` },
               { key: TrangThaiDangKy.CHO_XAC_NHAN, label: `Chờ xác nhận (${counts.pending})` },
               { key: TrangThaiDangKy.DA_XAC_NHAN, label: `Đã xác nhận (${counts.confirmed})` },
               { key: TrangThaiDangKy.DA_COC, label: `Đã đặt cọc (${counts.deposited})` },
-              { key: TrangThaiDangKy.DA_LAP_HOP_DONG, label: 'Đã lập HĐ' },
-              { key: TrangThaiDangKy.DA_HUY, label: 'Đã hủy' },
+              { key: TrangThaiDangKy.DA_LAP_HOP_DONG, label: `Đã lập HĐ (${counts.contracted})` },
+              { key: TrangThaiDangKy.DA_HUY, label: `Đã hủy (${counts.cancelled})` },
+              { key: 'ALL', label: `Tất cả (${counts.all})` },
             ]}
           />
           <Input
@@ -441,7 +462,13 @@ export const DanhSachDangKyThue: React.FC = () => {
           columns={columns}
           dataSource={filteredList}
           loading={loading}
-          pagination={{ pageSize: 10, showSizeChanger: true }}
+          size="small"
+          pagination={{
+            defaultPageSize: 5,
+            showSizeChanger: true,
+            pageSizeOptions: ['5', '10', '20'],
+            showTotal: (total) => `Tổng ${total} đơn`,
+          }}
           scroll={{ x: 960 }}
         />
       </Card>
