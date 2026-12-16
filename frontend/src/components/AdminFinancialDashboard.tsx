@@ -839,6 +839,9 @@ export const AdminFinancialDashboard: React.FC<{
 
   const monthlyTableDesc = useMemo(() => [...monthlyRowsAsc].reverse(), [monthlyRowsAsc]);
 
+  // Chỉ hiển thị tối đa 5 tháng gần nhất trên biểu đồ xu hướng để dễ so sánh khách quan, không bị rối trục X
+  const chartMonthlyRowsAsc = useMemo(() => monthlyRowsAsc.slice(-5), [monthlyRowsAsc]);
+
   // Cơ cấu 5 khoản thu trên Hóa đơn (Biểu đồ Donut mỏng)
   const revenueBreakdownData = useMemo(
     () => [
@@ -972,10 +975,10 @@ export const AdminFinancialDashboard: React.FC<{
     return Array.from(map.values()).sort((a, b) => a.maPhong.localeCompare(b.maPhong, 'vi'));
   }, [scopedPhongs, scopedInvoices, scopedRepairs]);
 
-  // Chuỗi dữ liệu cho Biểu đồ So sánh 1 khoản (Theo tháng / Theo phòng)
+  // Chuỗi dữ liệu cho Biểu đồ So sánh 1 khoản (Theo tháng / Theo phòng) — tối đa 5 tháng gần nhất
   const categoryMonthlyChartData = useMemo(
     () =>
-      monthlyRowsAsc.map((r) => ({
+      chartMonthlyRowsAsc.map((r) => ({
         label: r.label,
         value:
           selectedCategory === 'TIEN_PHONG'
@@ -990,7 +993,7 @@ export const AdminFinancialDashboard: React.FC<{
         chuChiu: r.chiBaoTriChuTro,
         khachChiu: r.tienSuaChuaKhach,
       })),
-    [monthlyRowsAsc, selectedCategory]
+    [chartMonthlyRowsAsc, selectedCategory]
   );
 
   const categoryRoomChartData = useMemo(() => {
@@ -1632,19 +1635,19 @@ export const AdminFinancialDashboard: React.FC<{
     );
   };
 
-  // Nội dung Biểu đồ Tổng hợp 2 đường cong mượt kiểu Hope UI
+  // Nội dung Biểu đồ Tổng hợp 2 đường cong mượt kiểu Hope UI (5 tháng gần nhất)
   const renderSummaryTrendChart = () => {
-    if (monthlyRowsAsc.length === 0) {
+    if (chartMonthlyRowsAsc.length === 0) {
       return <Empty description="Chưa có dữ liệu hóa đơn trong kỳ đang lọc" />;
     }
 
     const isBilledMode = summaryMode === 'COLLECTED_VS_BILLED';
 
-    if (monthlyRowsAsc.length === 1) {
+    if (chartMonthlyRowsAsc.length === 1) {
       return (
         <div>
           <ResponsiveContainer width="100%" height={255}>
-            <BarChart data={monthlyRowsAsc} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
+            <BarChart data={chartMonthlyRowsAsc} margin={{ top: 12, right: 16, left: 0, bottom: 4 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#eef2f6" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
               <YAxis
@@ -1701,7 +1704,7 @@ export const AdminFinancialDashboard: React.FC<{
 
     return (
       <ResponsiveContainer width="100%" height={275}>
-        <AreaChart data={monthlyRowsAsc} margin={{ top: 12, right: 14, left: 0, bottom: 4 }}>
+        <AreaChart data={chartMonthlyRowsAsc} margin={{ top: 12, right: 14, left: 0, bottom: 4 }}>
           <defs>
             <linearGradient id="sumBilledGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#2563eb" stopOpacity={0.25} />
@@ -2263,8 +2266,8 @@ export const AdminFinancialDashboard: React.FC<{
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
                   {categoryViewMode === 'THANG'
                     ? activeTrendYear != null
-                      ? `Xu hướng ${activeCategoryMeta.label.toLowerCase()} qua các tháng năm ${activeTrendYear}`
-                      : `Xu hướng ${activeCategoryMeta.label.toLowerCase()} theo từng tháng`
+                      ? `Xu hướng ${activeCategoryMeta.label.toLowerCase()} (tối đa 5 tháng gần nhất năm ${activeTrendYear})`
+                      : `Xu hướng ${activeCategoryMeta.label.toLowerCase()} (5 tháng gần nhất)`
                     : `So sánh ${activeCategoryMeta.label.toLowerCase()} giữa các phòng (từ cao đến thấp)`}
                   {selectedCategory === 'SUA_CHUA' && kpi.tenantRepairPending > 0 && (
                     <span style={{ color: '#ea580c', marginLeft: 8 }}>
@@ -2342,8 +2345,8 @@ export const AdminFinancialDashboard: React.FC<{
                     </div>
                     <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
                       {summaryMode === 'COLLECTED_VS_BILLED'
-                        ? `Thực thu trong kỳ • Tổng phải thu ${formatShortVND(kpi.totalBilled)}`
-                        : `Thực nhận sau chi bảo trì • Biên dòng tiền ${kpi.netMargin}%`}
+                        ? `Thực thu trong kỳ • Tổng phải thu ${formatShortVND(kpi.totalBilled)} • Biểu đồ 5 tháng gần nhất`
+                        : `Thực nhận sau chi bảo trì • Biên dòng tiền ${kpi.netMargin}% • Biểu đồ 5 tháng gần nhất`}
                     </div>
                   </div>
 
