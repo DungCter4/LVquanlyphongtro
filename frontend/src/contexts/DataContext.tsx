@@ -23,6 +23,7 @@ import {
   thongBaoApi,
   ThongBaoItem,
   CreateHoaDonPayload,
+  CapNhatDienNuocHoaDonPayload,
   DashboardThongKe,
   ThanhLyResponse,
 } from '../api/services';
@@ -99,6 +100,10 @@ interface DataContextType {
 
   // Nghiệp vụ Hóa đơn & Công nợ
   createHoaDon: (payload: CreateHoaDonPayload) => Promise<ActionResult<HoaDonItem>>;
+  capNhatDienNuocHoaDon: (
+    invoiceId: number,
+    payload: CapNhatDienNuocHoaDonPayload
+  ) => Promise<ActionResult<HoaDonItem>>;
   payHoaDon: (
     invoiceId: number,
     soTienTra: number,
@@ -498,6 +503,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const capNhatDienNuocHoaDon = async (
+    invoiceId: number,
+    payload: CapNhatDienNuocHoaDonPayload
+  ): Promise<ActionResult<HoaDonItem>> => {
+    try {
+      const updated = await hoaDonApi.capNhatDienNuoc(invoiceId, payload);
+      await refreshAllData();
+      return { success: true, data: updated };
+    } catch (err) {
+      return { success: false, message: extractApiErrorMessage(err) };
+    }
+  };
+
   const payHoaDon = async (
     invoiceId: number,
     soTienTra: number,
@@ -782,6 +800,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatePhong,
         deletePhong,
         createHoaDon,
+        capNhatDienNuocHoaDon,
         payHoaDon,
         cancelHoaDon,
         addChiSo,

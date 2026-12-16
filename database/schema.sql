@@ -229,11 +229,13 @@ CREATE TABLE chi_so_dien_nuoc (
     thanh_tien DECIMAL(15,2) NOT NULL DEFAULT 0 COMMENT 'Thành tiền = tiêu thụ × đơn giá',
     nguoi_ghi VARCHAR(100) COMMENT 'Người ghi chỉ số',
     ngay_ghi DATE COMMENT 'Ngày ghi chỉ số',
+    hoa_don_id BIGINT NULL COMMENT 'Hóa đơn đã kết chuyển chỉ số này (chống cộng trùng / hỗ trợ cộng dồn kỳ sau)',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uk_chi_so (phong_id, thang, nam, loai),
     INDEX idx_csdn_phong (phong_id),
     INDEX idx_csdn_thang_nam (thang, nam),
+    INDEX idx_csdn_hoa_don (hoa_don_id),
     CONSTRAINT fk_csdn_phong FOREIGN KEY (phong_id) REFERENCES phong(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB COMMENT='Bảng chỉ số điện nước hàng tháng';
 

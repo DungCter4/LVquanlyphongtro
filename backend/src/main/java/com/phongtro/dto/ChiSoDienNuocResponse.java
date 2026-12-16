@@ -27,4 +27,6 @@ public class ChiSoDienNuocResponse {
     private BigDecimal thanhTien;
     private String nguoiGhi;
     private LocalDate ngayGhi;
+    private Long hoaDonId;
+    private String maHoaDon;
 }

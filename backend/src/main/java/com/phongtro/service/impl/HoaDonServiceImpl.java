@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -114,6 +115,7 @@ public class HoaDonServiceImpl implements HoaDonService {
         }
 
         List<ChiTietHoaDon> chiTietItems = new ArrayList<>();
+        List<ChiSoDienNuoc> linkedMeters = new ArrayList<>();
 
         // 3. Tiền phòng
         BigDecimal tienPhong = hopDong.getTienThue();
@@ -125,13 +127,14 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .thanhTien(tienPhong)
                 .build());
 
-        // 4. Tiền điện (ưu tiên lấy từ bảng chi_so_dien_nuoc đã chốt)
+        // 4. Tiền điện (ưu tiên lấy từ bảng chi_so_dien_nuoc đã chốt kỳ này và chưa gắn hóa đơn)
         BigDecimal tienDien = BigDecimal.ZERO;
         Optional<ChiSoDienNuoc> chiSoDienOpt = chiSoDienNuocRepository
                 .findByPhongIdAndThangAndNamAndLoai(phong.getId(), request.getThang(), request.getNam(), LoaiDienNuoc.DIEN);
-        if (chiSoDienOpt.isPresent()) {
+        if (chiSoDienOpt.isPresent() && chiSoDienOpt.get().getHoaDon() == null) {
             ChiSoDienNuoc dien = chiSoDienOpt.get();
             tienDien = dien.getThanhTien();
+            linkedMeters.add(dien);
             chiTietItems.add(ChiTietHoaDon.builder()
                     .loai("DIEN")
                     .moTa(String.format("Tiền điện (Chỉ số: %s - %s = %s kWh)",
@@ -142,7 +145,9 @@ public class HoaDonServiceImpl implements HoaDonService {
                     .donGia(dien.getDonGia())
                     .thanhTien(tienDien)
                     .build());
-        } else if (request.getSoKwhDien() != null && request.getSoKwhDien().compareTo(BigDecimal.ZERO) > 0) {
+        } else if (chiSoDienOpt.isEmpty()
+                && request.getSoKwhDien() != null
+                && request.getSoKwhDien().compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal donGiaDien = request.getDonGiaDien() != null ? request.getDonGiaDien() : DEFAULT_GIA_DIEN;
             tienDien = request.getSoKwhDien().multiply(donGiaDien);
             chiTietItems.add(ChiTietHoaDon.builder()
@@ -156,13 +161,14 @@ public class HoaDonServiceImpl implements HoaDonService {
                     .build());
         }
 
-        // 5. Tiền nước (ưu tiên lấy từ bảng chi_so_dien_nuoc đã chốt)
+        // 5. Tiền nước (ưu tiên lấy từ bảng chi_so_dien_nuoc đã chốt kỳ này và chưa gắn hóa đơn)
         BigDecimal tienNuoc = BigDecimal.ZERO;
         Optional<ChiSoDienNuoc> chiSoNuocOpt = chiSoDienNuocRepository
                 .findByPhongIdAndThangAndNamAndLoai(phong.getId(), request.getThang(), request.getNam(), LoaiDienNuoc.NUOC);
-        if (chiSoNuocOpt.isPresent()) {
+        if (chiSoNuocOpt.isPresent() && chiSoNuocOpt.get().getHoaDon() == null) {
             ChiSoDienNuoc nuoc = chiSoNuocOpt.get();
             tienNuoc = nuoc.getThanhTien();
+            linkedMeters.add(nuoc);
             chiTietItems.add(ChiTietHoaDon.builder()
                     .loai("NUOC")
                     .moTa(String.format("Tiền nước (Chỉ số: %s - %s = %s m³)",
@@ -173,7 +179,9 @@ public class HoaDonServiceImpl implements HoaDonService {
                     .donGia(nuoc.getDonGia())
                     .thanhTien(tienNuoc)
                     .build());
-        } else if (request.getSoM3Nuoc() != null && request.getSoM3Nuoc().compareTo(BigDecimal.ZERO) > 0) {
+        } else if (chiSoNuocOpt.isEmpty()
+                && request.getSoM3Nuoc() != null
+                && request.getSoM3Nuoc().compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal donGiaNuoc = request.getDonGiaNuoc() != null ? request.getDonGiaNuoc() : DEFAULT_GIA_NUOC;
             tienNuoc = request.getSoM3Nuoc().multiply(donGiaNuoc);
             chiTietItems.add(ChiTietHoaDon.builder()
@@ -185,6 +193,63 @@ public class HoaDonServiceImpl implements HoaDonService {
                     .donGia(donGiaNuoc)
                     .thanhTien(tienNuoc)
                     .build());
+        }
+
+        // 5b. Cộng dồn điện nước các kỳ trước chưa được tính vào hóa đơn nào
+        // (VD: Khách đã thanh toán tiền phòng kỳ trước trước khi chốt điện nước)
+        List<ChiSoDienNuoc> unbilledMeters = chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(phong.getId());
+        if (unbilledMeters != null && !unbilledMeters.isEmpty()) {
+            List<ChiSoDienNuoc> priorMeters = unbilledMeters.stream()
+                    .filter(c -> c.getNam() < request.getNam()
+                            || (c.getNam().equals(request.getNam()) && c.getThang() < request.getThang()))
+                    .sorted(Comparator.comparingInt(ChiSoDienNuoc::getNam)
+                            .thenComparingInt(ChiSoDienNuoc::getThang)
+                            .thenComparing(c -> c.getLoai().name()))
+                    .toList();
+
+            if (!priorMeters.isEmpty()) {
+                List<HoaDon> existingRoomInvoices = hoaDonRepository.findByPhongId(phong.getId());
+                for (ChiSoDienNuoc prior : priorMeters) {
+                    HoaDon legacyBilledInvoice = findAlreadyBilledLegacyInvoice(existingRoomInvoices, prior);
+                    if (legacyBilledInvoice != null) {
+                        // Dữ liệu cũ đã từng được tính ở hóa đơn cùng kỳ -> chỉ gắn liên kết, không cộng trùng
+                        prior.setHoaDon(legacyBilledInvoice);
+                        chiSoDienNuocRepository.save(prior);
+                        continue;
+                    }
+                    BigDecimal amount = prior.getThanhTien() != null ? prior.getThanhTien() : BigDecimal.ZERO;
+                    linkedMeters.add(prior);
+                    if (amount.compareTo(BigDecimal.ZERO) > 0) {
+                        if (prior.getLoai() == LoaiDienNuoc.DIEN) {
+                            tienDien = tienDien.add(amount);
+                            chiTietItems.add(ChiTietHoaDon.builder()
+                                    .loai("DIEN")
+                                    .moTa(String.format("Tiền điện cộng dồn kỳ %02d/%d (Chỉ số: %s - %s = %s kWh)",
+                                            prior.getThang(), prior.getNam(),
+                                            prior.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                            prior.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                            prior.getSoTieuThu().stripTrailingZeros().toPlainString()))
+                                    .soLuong(prior.getSoTieuThu())
+                                    .donGia(prior.getDonGia())
+                                    .thanhTien(amount)
+                                    .build());
+                        } else {
+                            tienNuoc = tienNuoc.add(amount);
+                            chiTietItems.add(ChiTietHoaDon.builder()
+                                    .loai("NUOC")
+                                    .moTa(String.format("Tiền nước cộng dồn kỳ %02d/%d (Chỉ số: %s - %s = %s m³)",
+                                            prior.getThang(), prior.getNam(),
+                                            prior.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                            prior.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                            prior.getSoTieuThu().stripTrailingZeros().toPlainString()))
+                                    .soLuong(prior.getSoTieuThu())
+                                    .donGia(prior.getDonGia())
+                                    .thanhTien(amount)
+                                    .build());
+                        }
+                    }
+                }
+            }
         }
 
         // 6. Tiền dịch vụ phòng đang sử dụng (tự nhân theo số người nếu ĐVT = NGUOI, cố định 1 nếu THANG, theo SL nếu SO_LUONG)
@@ -289,7 +354,226 @@ public class HoaDonServiceImpl implements HoaDonService {
             yc.setHoaDon(saved);
             yeuCauSuaChuaRepository.save(yc);
         }
+        for (ChiSoDienNuoc cs : linkedMeters) {
+            cs.setHoaDon(saved);
+            chiSoDienNuocRepository.save(cs);
+        }
         return toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public HoaDonResponse capNhatDienNuoc(Long hoaDonId, CapNhatDienNuocHoaDonRequest request, String actorEmail) {
+        HoaDon hoaDon = hoaDonRepository.findById(hoaDonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hóa đơn", hoaDonId));
+
+        if (hoaDon.getTrangThai() == TrangThaiHoaDon.DA_HUY) {
+            throw new BusinessException("Không thể cập nhật điện nước cho hóa đơn đã hủy!");
+        }
+
+        BigDecimal daTra = thanhToanRepository.sumSoTienByHoaDonId(hoaDonId);
+        if (daTra == null) daTra = BigDecimal.ZERO;
+        long pendingCount = thanhToanRepository.countByHoaDonIdAndTrangThai(hoaDonId, TrangThaiThanhToan.CHO_XAC_NHAN);
+
+        if (daTra.compareTo(BigDecimal.ZERO) > 0
+                || pendingCount > 0
+                || hoaDon.getTrangThai() == TrangThaiHoaDon.DA_THANH_TOAN
+                || hoaDon.getTrangThai() == TrangThaiHoaDon.THANH_TOAN_MOT_PHAN) {
+            throw new BusinessException(
+                    "Khách đã thanh toán (hoặc đang có biên lai chờ duyệt) cho hóa đơn này! "
+                            + "Không thể sửa hóa đơn đã thu tiền — vui lòng ghi chỉ số ở mục Điện nước để hệ thống tự động cộng dồn vào hóa đơn tháng sau.");
+        }
+
+        Phong phong = hoaDon.getPhong();
+        int thang = hoaDon.getThang();
+        int nam = hoaDon.getNam();
+        NguoiDung actor = (actorEmail != null) ? nguoiDungRepository.findByEmail(actorEmail).orElse(null) : null;
+        String recorderName = (request != null && request.getNguoiGhi() != null && !request.getNguoiGhi().isBlank())
+                ? request.getNguoiGhi().trim()
+                : (actor != null ? actor.getHoTen() : "Quản lý");
+
+        List<ChiSoDienNuoc> newlyLinked = new ArrayList<>();
+        BigDecimal addedDien = BigDecimal.ZERO;
+        BigDecimal addedNuoc = BigDecimal.ZERO;
+        List<String> updatedLabels = new ArrayList<>();
+
+        // 1. Cập nhật ĐIỆN kỳ hóa đơn (nếu hóa đơn chưa tính tiền điện kỳ này)
+        boolean hasDienAlready = hoaDon.getTienDien() != null && hoaDon.getTienDien().compareTo(BigDecimal.ZERO) > 0;
+        if (!hasDienAlready) {
+            ChiSoDienNuoc dienRecord = resolveOrCreateUtilityReading(
+                    phong, thang, nam, LoaiDienNuoc.DIEN,
+                    request != null ? request.getChiSoDienMoi() : null,
+                    request != null ? request.getDonGiaDien() : null,
+                    DEFAULT_GIA_DIEN,
+                    recorderName
+            );
+            if (dienRecord != null) {
+                BigDecimal amount = dienRecord.getThanhTien() != null ? dienRecord.getThanhTien() : BigDecimal.ZERO;
+                addedDien = addedDien.add(amount);
+                newlyLinked.add(dienRecord);
+                ChiTietHoaDon ct = ChiTietHoaDon.builder()
+                        .hoaDon(hoaDon)
+                        .loai("DIEN")
+                        .moTa(String.format("Tiền điện (Chỉ số: %s - %s = %s kWh)",
+                                dienRecord.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                dienRecord.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                dienRecord.getSoTieuThu().stripTrailingZeros().toPlainString()))
+                        .soLuong(dienRecord.getSoTieuThu())
+                        .donGia(dienRecord.getDonGia())
+                        .thanhTien(amount)
+                        .build();
+                chiTietHoaDonRepository.save(ct);
+                updatedLabels.add("Điện (" + dienRecord.getSoTieuThu().stripTrailingZeros().toPlainString() + " kWh)");
+            }
+        }
+
+        // 2. Cập nhật NƯỚC kỳ hóa đơn (nếu hóa đơn chưa tính tiền nước kỳ này)
+        boolean hasNuocAlready = hoaDon.getTienNuoc() != null && hoaDon.getTienNuoc().compareTo(BigDecimal.ZERO) > 0;
+        if (!hasNuocAlready) {
+            ChiSoDienNuoc nuocRecord = resolveOrCreateUtilityReading(
+                    phong, thang, nam, LoaiDienNuoc.NUOC,
+                    request != null ? request.getChiSoNuocMoi() : null,
+                    request != null ? request.getDonGiaNuoc() : null,
+                    DEFAULT_GIA_NUOC,
+                    recorderName
+            );
+            if (nuocRecord != null) {
+                BigDecimal amount = nuocRecord.getThanhTien() != null ? nuocRecord.getThanhTien() : BigDecimal.ZERO;
+                addedNuoc = addedNuoc.add(amount);
+                newlyLinked.add(nuocRecord);
+                ChiTietHoaDon ct = ChiTietHoaDon.builder()
+                        .hoaDon(hoaDon)
+                        .loai("NUOC")
+                        .moTa(String.format("Tiền nước (Chỉ số: %s - %s = %s m³)",
+                                nuocRecord.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                nuocRecord.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                nuocRecord.getSoTieuThu().stripTrailingZeros().toPlainString()))
+                        .soLuong(nuocRecord.getSoTieuThu())
+                        .donGia(nuocRecord.getDonGia())
+                        .thanhTien(amount)
+                        .build();
+                chiTietHoaDonRepository.save(ct);
+                updatedLabels.add("Nước (" + nuocRecord.getSoTieuThu().stripTrailingZeros().toPlainString() + " m³)");
+            }
+        }
+
+        if (newlyLinked.isEmpty()) {
+            throw new BusinessException(
+                    "Chưa có chỉ số điện hoặc nước mới để cập nhật! Vui lòng nhập chỉ số mới hoặc chốt chỉ số ở mục Điện nước trước.");
+        }
+
+        hoaDon.setTienDien((hoaDon.getTienDien() != null ? hoaDon.getTienDien() : BigDecimal.ZERO).add(addedDien));
+        hoaDon.setTienNuoc((hoaDon.getTienNuoc() != null ? hoaDon.getTienNuoc() : BigDecimal.ZERO).add(addedNuoc));
+        hoaDon.setTongTien((hoaDon.getTongTien() != null ? hoaDon.getTongTien() : BigDecimal.ZERO)
+                .add(addedDien).add(addedNuoc));
+
+        String noteSuffix = "Đã cập nhật " + String.join(" & ", updatedLabels);
+        if (hoaDon.getGhiChu() == null || hoaDon.getGhiChu().isBlank()) {
+            hoaDon.setGhiChu(noteSuffix);
+        } else {
+            String cleanedNote = hoaDon.getGhiChu().replace(" (chưa chốt điện nước)", "").trim();
+            hoaDon.setGhiChu(cleanedNote + " | " + noteSuffix);
+        }
+
+        HoaDon saved = hoaDonRepository.save(hoaDon);
+        for (ChiSoDienNuoc cs : newlyLinked) {
+            cs.setHoaDon(saved);
+            chiSoDienNuocRepository.save(cs);
+        }
+
+        String maPhong = phong.getMaPhong() != null ? phong.getMaPhong() : "-";
+        String tieuDe = String.format("Cập nhật điện nước hóa đơn %s - Phòng %s", saved.getMaHoaDon(), maPhong);
+        String formattedTotal = NumberFormat.getInstance(new Locale("vi", "VN"))
+                .format(saved.getTongTien() != null ? saved.getTongTien().longValue() : 0L);
+        String noiDung = String.format(
+                "Hóa đơn kỳ %02d/%d của phòng %s vừa được cập nhật chỉ số %s.\nTổng tiền hóa đơn mới: %s đ (cần thanh toán trước %s).",
+                thang, nam, maPhong, String.join(" và ", updatedLabels),
+                formattedTotal,
+                saved.getHanThanhToan() != null ? saved.getHanThanhToan().format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) : "-"
+        );
+        thongBaoService.notifyPaymentEventToTenants(saved, "CAP_NHAT_DIEN_NUOC_HOA_DON", tieuDe, noiDung, actor);
+
+        return toResponse(saved);
+    }
+
+    private ChiSoDienNuoc resolveOrCreateUtilityReading(
+            Phong phong,
+            int thang,
+            int nam,
+            LoaiDienNuoc loai,
+            BigDecimal chiSoMoiInput,
+            BigDecimal donGiaInput,
+            BigDecimal defaultDonGia,
+            String nguoiGhi) {
+
+        Optional<ChiSoDienNuoc> existingOpt = chiSoDienNuocRepository
+                .findByPhongIdAndThangAndNamAndLoai(phong.getId(), thang, nam, loai);
+        if (existingOpt.isPresent()) {
+            ChiSoDienNuoc existing = existingOpt.get();
+            return existing.getHoaDon() == null ? existing : null;
+        }
+        if (chiSoMoiInput == null) {
+            return null;
+        }
+
+        // Tìm chỉ số gần nhất trước kỳ (thang, nam) để khóa chiSoCu chính xác
+        List<ChiSoDienNuoc> allRoomReadings = chiSoDienNuocRepository.findByPhongId(phong.getId());
+        ChiSoDienNuoc prev = (allRoomReadings != null ? allRoomReadings : List.<ChiSoDienNuoc>of()).stream()
+                .filter(c -> c.getLoai() == loai
+                        && (c.getNam() < nam || (c.getNam().equals(nam) && c.getThang() < thang)))
+                .max(Comparator.comparingInt(ChiSoDienNuoc::getNam)
+                        .thenComparingInt(ChiSoDienNuoc::getThang)
+                        .thenComparingLong(c -> c.getId() != null ? c.getId() : 0L))
+                .orElse(null);
+
+        BigDecimal chiSoCu = prev != null && prev.getChiSoMoi() != null ? prev.getChiSoMoi() : BigDecimal.ZERO;
+        if (chiSoMoiInput.compareTo(chiSoCu) < 0) {
+            String label = loai == LoaiDienNuoc.DIEN ? "điện" : "nước";
+            throw new BusinessException(String.format(
+                    "Chỉ số %s mới (%s) không được nhỏ hơn chỉ số cũ (%s)!",
+                    label,
+                    chiSoMoiInput.stripTrailingZeros().toPlainString(),
+                    chiSoCu.stripTrailingZeros().toPlainString()));
+        }
+
+        BigDecimal donGia = (donGiaInput != null && donGiaInput.compareTo(BigDecimal.ZERO) > 0)
+                ? donGiaInput
+                : (prev != null && prev.getDonGia() != null && prev.getDonGia().compareTo(BigDecimal.ZERO) > 0
+                        ? prev.getDonGia()
+                        : defaultDonGia);
+
+        BigDecimal soTieuThu = chiSoMoiInput.subtract(chiSoCu);
+        BigDecimal thanhTien = soTieuThu.multiply(donGia);
+
+        ChiSoDienNuoc created = ChiSoDienNuoc.builder()
+                .phong(phong)
+                .thang(thang)
+                .nam(nam)
+                .loai(loai)
+                .chiSoCu(chiSoCu)
+                .chiSoMoi(chiSoMoiInput)
+                .soTieuThu(soTieuThu)
+                .donGia(donGia)
+                .thanhTien(thanhTien)
+                .nguoiGhi(nguoiGhi)
+                .ngayGhi(LocalDate.now())
+                .build();
+        return chiSoDienNuocRepository.save(created);
+    }
+
+    private HoaDon findAlreadyBilledLegacyInvoice(List<HoaDon> roomInvoices, ChiSoDienNuoc meter) {
+        if (roomInvoices == null || meter == null) return null;
+        for (HoaDon hd : roomInvoices) {
+            if (hd.getTrangThai() == TrangThaiHoaDon.DA_HUY) continue;
+            if (!hd.getThang().equals(meter.getThang()) || !hd.getNam().equals(meter.getNam())) continue;
+            boolean alreadyBilled = meter.getLoai() == LoaiDienNuoc.DIEN
+                    ? (hd.getTienDien() != null && hd.getTienDien().compareTo(BigDecimal.ZERO) > 0)
+                    : (hd.getTienNuoc() != null && hd.getTienNuoc().compareTo(BigDecimal.ZERO) > 0);
+            if (alreadyBilled) {
+                return hd;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -376,6 +660,13 @@ public class HoaDonServiceImpl implements HoaDonService {
             for (YeuCauSuaChua yc : linkedRepairs) {
                 yc.setHoaDon(null);
                 yeuCauSuaChuaRepository.save(yc);
+            }
+        }
+        List<ChiSoDienNuoc> linkedMeters = chiSoDienNuocRepository.findByHoaDonId(hoaDonId);
+        if (linkedMeters != null) {
+            for (ChiSoDienNuoc cs : linkedMeters) {
+                cs.setHoaDon(null);
+                chiSoDienNuocRepository.save(cs);
             }
         }
         return toResponse(cancelled);

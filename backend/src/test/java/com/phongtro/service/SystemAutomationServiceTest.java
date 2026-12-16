@@ -1,6 +1,8 @@
 package com.phongtro.service;
 
 import com.phongtro.dto.AutomationRunResult;
+import com.phongtro.dto.HoaDonRequest;
+import com.phongtro.dto.HoaDonResponse;
 import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
 import com.phongtro.entity.NguoiThue;
@@ -41,6 +43,7 @@ class SystemAutomationServiceTest {
     @Mock private PhongRepository phongRepository;
     @Mock private ThongBaoRepository thongBaoRepository;
     @Mock private ThongBaoService thongBaoService;
+    @Mock private HoaDonService hoaDonService;
 
     @InjectMocks
     private SystemAutomationServiceImpl automationService;
@@ -75,6 +78,9 @@ class SystemAutomationServiceTest {
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
                 eq("HOA_DON_QUA_HAN"), eq("INV-202611-A101"), any(LocalDateTime.class)))
                 .thenReturn(false);
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                eq("CANH_BAO_THU_TIEN"), anyString(), any(LocalDateTime.class)))
+                .thenReturn(true);
         when(hopDongRepository.findAll()).thenReturn(Collections.emptyList());
 
         AutomationRunResult result = automationService.runDailyChecks();
@@ -113,8 +119,12 @@ class SystemAutomationServiceTest {
 
         when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
         when(hopDongRepository.findAll()).thenReturn(List.of(expiringHd, expiredHd));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(eq(1L), anyInt(), anyInt())).thenReturn(true);
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(anyString(), anyString(), any(LocalDateTime.class)))
                 .thenReturn(false);
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                eq("CANH_BAO_THU_TIEN"), anyString(), any(LocalDateTime.class)))
+                .thenReturn(true);
 
         AutomationRunResult result = automationService.runDailyChecks();
 
@@ -148,6 +158,9 @@ class SystemAutomationServiceTest {
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
                 eq("HOA_DON_QUA_HAN"), eq("INV-202610-A101"), any(LocalDateTime.class)))
                 .thenReturn(true);
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                eq("CANH_BAO_THU_TIEN"), anyString(), any(LocalDateTime.class)))
+                .thenReturn(true);
         when(hopDongRepository.findAll()).thenReturn(Collections.emptyList());
 
         AutomationRunResult result = automationService.runDailyChecks();
@@ -155,5 +168,105 @@ class SystemAutomationServiceTest {
         assertEquals(0, result.getOverdueInvoicesUpdated());
         assertEquals(0, result.getNotificationsSent());
         verify(thongBaoService, never()).notifyPaymentEventToTenants(any(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    @DisplayName("Tới ngày đóng tiền hàng tháng -> Tự động lập hóa đơn kỳ hiện tại và thông báo khách thuê")
+    void runDailyChecks_ContractReachedPayDay_AutoCreatesInvoiceAndNotifies() {
+        LocalDate today = LocalDate.now();
+        HopDong activeHd = HopDong.builder()
+                .id(5L)
+                .maHopDong("HD-2026-005")
+                .phong(phongA101)
+                .nguoiDaiDien(khach)
+                .ngayBatDau(today.minusMonths(2))
+                .ngayKetThuc(today.plusMonths(10))
+                .ngayThanhToanHangThang(1)
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC)
+                .build();
+
+        HoaDonResponse createdRes = HoaDonResponse.builder()
+                .id(555L)
+                .maHoaDon("HD-AUTO-A101")
+                .tienPhong(BigDecimal.valueOf(3500000))
+                .tienDien(BigDecimal.ZERO)
+                .tienNuoc(BigDecimal.ZERO)
+                .tongTien(BigDecimal.valueOf(3500000))
+                .build();
+
+        HoaDon createdEntity = HoaDon.builder()
+                .id(555L)
+                .maHoaDon("HD-AUTO-A101")
+                .phong(phongA101)
+                .hopDong(activeHd)
+                .thang(today.getMonthValue())
+                .nam(today.getYear())
+                .tongTien(BigDecimal.valueOf(3500000))
+                .ghiChu("Tự động lập theo ngày đóng tiền")
+                .build();
+
+        when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
+        when(hopDongRepository.findAll()).thenReturn(List.of(activeHd));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(5L, today.getMonthValue(), today.getYear()))
+                .thenReturn(false);
+        when(hoaDonService.create(any(HoaDonRequest.class))).thenReturn(createdRes);
+        when(hoaDonRepository.findById(555L)).thenReturn(java.util.Optional.of(createdEntity));
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                eq("CANH_BAO_THU_TIEN"), anyString(), any(LocalDateTime.class)))
+                .thenReturn(true);
+
+        AutomationRunResult result = automationService.runDailyChecks();
+
+        assertEquals(1, result.getAutoInvoicesCreated());
+        assertEquals(1, result.getNotificationsSent());
+        assertTrue(createdEntity.getGhiChu().contains("chưa chốt điện nước"));
+        verify(hoaDonService).create(any(HoaDonRequest.class));
+        verify(thongBaoService).notifyPaymentEventToTenants(
+                eq(createdEntity), eq("HOA_DON_MOI"), contains("HD-AUTO-A101"), anyString(), isNull());
+    }
+
+    @Test
+    @DisplayName("Phòng còn hiệu lực bị sót hóa đơn tháng trước hoặc còn hóa đơn chưa đóng -> Báo ngay CANH_BAO_THU_TIEN")
+    void runDailyChecks_MissingPriorMonthAndUnpaidInvoice_NotifiesManagersImmediately() {
+        LocalDate today = LocalDate.now();
+        LocalDate twoMonthsAgo = today.minusMonths(2);
+        HopDong activeHd = HopDong.builder()
+                .id(6L)
+                .maHopDong("HD-2026-006")
+                .phong(phongA101)
+                .nguoiDaiDien(khach)
+                .ngayBatDau(twoMonthsAgo)
+                .ngayKetThuc(today.plusMonths(10))
+                .ngayThanhToanHangThang(1)
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC)
+                .build();
+
+        // Chỉ có hóa đơn tháng hiện tại, cố tình thiếu tháng trước -> phải phát hiện sót kỳ
+        HoaDon currentInv = HoaDon.builder()
+                .id(600L).maHoaDon("HD-CUR-A101").phong(phongA101)
+                .thang(today.getMonthValue()).nam(today.getYear())
+                .tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN)
+                .hanThanhToan(today.plusDays(5))
+                .build();
+
+        when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(List.of(currentInv));
+        when(thanhToanRepository.sumSoTienByHoaDonId(600L)).thenReturn(BigDecimal.ZERO);
+        when(hopDongRepository.findAll()).thenReturn(List.of(activeHd));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(6L, today.getMonthValue(), today.getYear()))
+                .thenReturn(true);
+        when(hoaDonRepository.findByPhongId(1L)).thenReturn(List.of(currentInv));
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                eq("CANH_BAO_THU_TIEN"), anyString(), any(LocalDateTime.class)))
+                .thenReturn(false);
+
+        AutomationRunResult result = automationService.runDailyChecks();
+
+        assertTrue(result.getNotificationsSent() >= 1);
+        verify(thongBaoService).notifySystemAlertToManagers(
+                eq("CANH_BAO_THU_TIEN"),
+                contains("sót kỳ"),
+                contains("Phòng A101 sót")
+        );
     }
 }

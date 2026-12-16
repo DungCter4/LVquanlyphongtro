@@ -107,10 +107,14 @@ public class ChiSoDienNuocServiceImpl implements ChiSoDienNuocService {
     @Override
     @Transactional
     public void delete(Long id) {
-        if (!chiSoDienNuocRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Chỉ số điện nước", id);
+        ChiSoDienNuoc item = chiSoDienNuocRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Chỉ số điện nước", id));
+        if (item.getHoaDon() != null) {
+            throw new BusinessException(String.format(
+                    "Không thể xóa chỉ số điện nước đã kết chuyển vào hóa đơn %s!",
+                    item.getHoaDon().getMaHoaDon()));
         }
-        chiSoDienNuocRepository.deleteById(id);
+        chiSoDienNuocRepository.delete(item);
     }
 
     private ChiSoDienNuocResponse toResponse(ChiSoDienNuoc item) {
@@ -128,6 +132,8 @@ public class ChiSoDienNuocServiceImpl implements ChiSoDienNuocService {
                 .thanhTien(item.getThanhTien())
                 .nguoiGhi(item.getNguoiGhi())
                 .ngayGhi(item.getNgayGhi())
+                .hoaDonId(item.getHoaDon() != null ? item.getHoaDon().getId() : null)
+                .maHoaDon(item.getHoaDon() != null ? item.getHoaDon().getMaHoaDon() : null)
                 .build();
     }
 }

@@ -57,6 +57,10 @@ public class ChiSoDienNuoc {
     @Column(name = "ngay_ghi")
     private LocalDate ngayGhi;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "hoa_don_id")
+    private HoaDon hoaDon;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

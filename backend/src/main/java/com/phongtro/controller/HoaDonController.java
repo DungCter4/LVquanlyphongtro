@@ -1,5 +1,6 @@
 package com.phongtro.controller;
 
+import com.phongtro.dto.CapNhatDienNuocHoaDonRequest;
 import com.phongtro.dto.CongNoTongHopResponse;
 import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
@@ -54,6 +55,16 @@ public class HoaDonController {
     @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
     public ResponseEntity<HoaDonResponse> create(@Valid @RequestBody HoaDonRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(hoaDonService.create(request));
+    }
+
+    @PostMapping("/{id}/cap-nhat-dien-nuoc")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
+    public ResponseEntity<HoaDonResponse> capNhatDienNuoc(
+            @PathVariable Long id,
+            @RequestBody(required = false) CapNhatDienNuocHoaDonRequest request,
+            Authentication auth) {
+        String actorEmail = auth != null ? auth.getName() : null;
+        return ResponseEntity.ok(hoaDonService.capNhatDienNuoc(id, request, actorEmail));
     }
 
     @PostMapping("/{id}/thanh-toan")

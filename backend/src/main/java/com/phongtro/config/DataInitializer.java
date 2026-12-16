@@ -2,6 +2,7 @@ package com.phongtro.config;
 
 import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
+import com.phongtro.enums.LoaiDienNuoc;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiThanhToan;
@@ -57,9 +58,39 @@ public class DataInitializer implements CommandLineRunner {
         migrateLegacy2024DatesToCurrentTimeline();
         migrateLegacyPerUseServices();
         backfillPaymentStatuses();
+        backfillMeterInvoiceLinks();
         ensureRoomPhotosAndInterior();
         hopDongService.syncContractStatuses();
         hoaDonService.syncOverdueInvoices();
+    }
+
+    private void backfillMeterInvoiceLinks() {
+        List<ChiSoDienNuoc> allMeters = chiSoDienNuocRepository.findAll();
+        if (allMeters.isEmpty()) return;
+        List<HoaDon> allInvoices = hoaDonRepository.findAll();
+        if (allInvoices.isEmpty()) return;
+
+        int linkedCount = 0;
+        for (ChiSoDienNuoc cs : allMeters) {
+            if (cs.getHoaDon() != null || cs.getPhong() == null) continue;
+            for (HoaDon hd : allInvoices) {
+                if (hd.getTrangThai() == TrangThaiHoaDon.DA_HUY || hd.getPhong() == null) continue;
+                if (!hd.getPhong().getId().equals(cs.getPhong().getId())) continue;
+                if (!hd.getThang().equals(cs.getThang()) || !hd.getNam().equals(cs.getNam())) continue;
+                boolean billed = cs.getLoai() == LoaiDienNuoc.DIEN
+                        ? (hd.getTienDien() != null && hd.getTienDien().signum() > 0)
+                        : (hd.getTienNuoc() != null && hd.getTienNuoc().signum() > 0);
+                if (billed) {
+                    cs.setHoaDon(hd);
+                    chiSoDienNuocRepository.save(cs);
+                    linkedCount++;
+                    break;
+                }
+            }
+        }
+        if (linkedCount > 0) {
+            log.info("[DataInitializer] Đã liên kết {} bản ghi chỉ số điện nước cũ vào hóa đơn tương ứng.", linkedCount);
+        }
     }
 
     private void ensureDemoUsers() {

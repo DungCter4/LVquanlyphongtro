@@ -364,12 +364,21 @@ export interface PublicDangKyThuePayload {
 }
 
 export interface AutomationRunResult {
+  autoInvoicesCreated?: number;
   overdueInvoicesUpdated: number;
   expiringContractsUpdated: number;
   expiredContractsUpdated: number;
   notificationsSent: number;
   ranAt: string;
   message: string;
+}
+
+export interface CapNhatDienNuocHoaDonPayload {
+  chiSoDienMoi?: number;
+  donGiaDien?: number;
+  chiSoNuocMoi?: number;
+  donGiaNuoc?: number;
+  nguoiGhi?: string;
 }
 
 export const publicApi = {
@@ -628,6 +637,8 @@ export const chiSoApi = {
       soTieuThu: Number(c.soTieuThu || 0),
       donGia: Number(c.donGia || 0),
       thanhTien: Number(c.thanhTien || 0),
+      hoaDonId: c.hoaDonId ?? null,
+      maHoaDon: c.maHoaDon ?? null,
     }));
   },
   create: async (payload: {
@@ -689,6 +700,10 @@ export const hoaDonApi = {
   },
   create: async (payload: CreateHoaDonPayload): Promise<HoaDonItem> => {
     const { data } = await axiosClient.post('/hoa-don', payload);
+    return mapHoaDonFromBackend(data);
+  },
+  capNhatDienNuoc: async (id: number, payload: CapNhatDienNuocHoaDonPayload): Promise<HoaDonItem> => {
+    const { data } = await axiosClient.post(`/hoa-don/${id}/cap-nhat-dien-nuoc`, payload);
     return mapHoaDonFromBackend(data);
   },
   thanhToan: async (id: number, payload: ThanhToanPayload): Promise<HoaDonItem> => {

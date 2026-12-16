@@ -502,6 +502,8 @@ export interface ChiSoDienNuocItem {
   thanhTien: number;
   ngayGhi: string;
   nguoiGhi: string;
+  hoaDonId?: number | null;
+  maHoaDon?: string | null;
 }
 
 export const MOCK_CHI_SO_DIEN_NUOC: ChiSoDienNuocItem[] = [

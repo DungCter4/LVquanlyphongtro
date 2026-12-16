@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class AutomationRunResult {
+    private int autoInvoicesCreated;
     private int overdueInvoicesUpdated;
     private int expiringContractsUpdated;
     private int expiredContractsUpdated;

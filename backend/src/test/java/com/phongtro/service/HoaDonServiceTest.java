@@ -1,5 +1,6 @@
 package com.phongtro.service;
 
+import com.phongtro.dto.CapNhatDienNuocHoaDonRequest;
 import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
 import com.phongtro.dto.ThanhToanRequest;
@@ -388,5 +389,138 @@ class HoaDonServiceTest {
         assertEquals(0, BigDecimal.ZERO.compareTo(list.get(1).getDaThanhToan()));
         assertEquals(1, list.get(1).getSoPhieuChoDuyet());
         verify(thanhToanRepository, never()).sumSoTienByHoaDonId(anyLong());
+    }
+
+    @Test
+    @DisplayName("Cập nhật điện nước vào hóa đơn chưa thanh toán -> Tạo chỉ số, cộng tổng tiền & báo khách")
+    void capNhatDienNuoc_UnpaidInvoice_CreatesReadingsUpdatesTotalAndNotifies() {
+        HoaDon hd = HoaDon.builder()
+                .id(400L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026)
+                .tienPhong(BigDecimal.valueOf(3500000))
+                .tienDien(BigDecimal.ZERO)
+                .tienNuoc(BigDecimal.ZERO)
+                .tienDichVu(BigDecimal.ZERO)
+                .tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN)
+                .hanThanhToan(java.time.LocalDate.of(2027, 1, 5))
+                .ghiChu("Tự động lập (chưa chốt điện nước)")
+                .build();
+
+        when(hoaDonRepository.findById(400L)).thenReturn(Optional.of(hd));
+        when(thanhToanRepository.sumSoTienByHoaDonId(400L)).thenReturn(BigDecimal.ZERO);
+        when(thanhToanRepository.countByHoaDonIdAndTrangThai(400L, com.phongtro.enums.TrangThaiThanhToan.CHO_XAC_NHAN))
+                .thenReturn(0L);
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.DIEN))
+                .thenReturn(Optional.empty());
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.NUOC))
+                .thenReturn(Optional.empty());
+        when(chiSoDienNuocRepository.findByPhongId(1L)).thenReturn(Collections.emptyList());
+        when(chiSoDienNuocRepository.save(any(ChiSoDienNuoc.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chiTietHoaDonRepository.save(any(ChiTietHoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chiTietHoaDonRepository.findByHoaDonId(400L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(400L)).thenReturn(Collections.emptyList());
+
+        CapNhatDienNuocHoaDonRequest req = CapNhatDienNuocHoaDonRequest.builder()
+                .chiSoDienMoi(BigDecimal.valueOf(100))
+                .donGiaDien(BigDecimal.valueOf(3500))
+                .chiSoNuocMoi(BigDecimal.valueOf(10))
+                .donGiaNuoc(BigDecimal.valueOf(20000))
+                .nguoiGhi("Quản lý")
+                .build();
+
+        HoaDonResponse updated = hoaDonService.capNhatDienNuoc(400L, req, null);
+
+        // 3.500.000 + 350.000 (điện) + 200.000 (nước) = 4.050.000 đ
+        assertEquals(0, BigDecimal.valueOf(350000).compareTo(updated.getTienDien()));
+        assertEquals(0, BigDecimal.valueOf(200000).compareTo(updated.getTienNuoc()));
+        assertEquals(0, BigDecimal.valueOf(4050000).compareTo(updated.getTongTien()));
+        verify(thongBaoService).notifyPaymentEventToTenants(
+                eq(hd), eq("CAP_NHAT_DIEN_NUOC_HOA_DON"), contains("HD-202612-A101"), anyString(), isNull());
+    }
+
+    @Test
+    @DisplayName("CHẶN sửa cập nhật điện nước vào hóa đơn khách đã thanh toán tiền phòng trước")
+    void capNhatDienNuoc_AlreadyPaidInvoice_ThrowsBusinessException() {
+        HoaDon hdPaid = HoaDon.builder()
+                .id(401L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026)
+                .tienPhong(BigDecimal.valueOf(3500000))
+                .tienDien(BigDecimal.ZERO)
+                .tienNuoc(BigDecimal.ZERO)
+                .tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.DA_THANH_TOAN)
+                .build();
+
+        when(hoaDonRepository.findById(401L)).thenReturn(Optional.of(hdPaid));
+        when(thanhToanRepository.sumSoTienByHoaDonId(401L)).thenReturn(BigDecimal.valueOf(3500000));
+        when(thanhToanRepository.countByHoaDonIdAndTrangThai(401L, com.phongtro.enums.TrangThaiThanhToan.CHO_XAC_NHAN))
+                .thenReturn(0L);
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> hoaDonService.capNhatDienNuoc(401L, CapNhatDienNuocHoaDonRequest.builder()
+                        .chiSoDienMoi(BigDecimal.valueOf(80)).build(), null)
+        );
+        assertTrue(ex.getMessage().contains("cộng dồn vào hóa đơn tháng sau"));
+    }
+
+    @Test
+    @DisplayName("Khách trả tiền phòng tháng trước trước khi chốt Đ/N -> Hóa đơn tháng sau tự cộng dồn điện nước kỳ trước")
+    void create_WithUnbilledPriorMonthMeters_CarriesOverToNextMonthInvoice() {
+        HoaDonRequest req = new HoaDonRequest();
+        req.setPhongId(1L);
+        req.setThang(12);
+        req.setNam(2026);
+
+        // Hóa đơn tháng 11 đã thanh toán tiền phòng (tienDien = 0, tienNuoc = 0)
+        HoaDon prevPaidInvoice = HoaDon.builder()
+                .id(10L).maHoaDon("HD-202611-A101").hopDong(hopDong).phong(phongA101)
+                .thang(11).nam(2026)
+                .tienPhong(BigDecimal.valueOf(3500000))
+                .tienDien(BigDecimal.ZERO)
+                .tienNuoc(BigDecimal.ZERO)
+                .tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.DA_THANH_TOAN)
+                .build();
+
+        // Chỉ số điện tháng 11 ghi sau khi đã thanh toán (hoaDon == null)
+        ChiSoDienNuoc priorDien = ChiSoDienNuoc.builder()
+                .id(50L).phong(phongA101).thang(11).nam(2026).loai(LoaiDienNuoc.DIEN)
+                .chiSoCu(BigDecimal.valueOf(1000)).chiSoMoi(BigDecimal.valueOf(1080))
+                .soTieuThu(BigDecimal.valueOf(80)).donGia(BigDecimal.valueOf(3500))
+                .thanhTien(BigDecimal.valueOf(280000)).hoaDon(null).build();
+
+        when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
+        when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.DIEN))
+                .thenReturn(Optional.empty());
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.NUOC))
+                .thenReturn(Optional.empty());
+        when(chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(1L)).thenReturn(List.of(priorDien));
+        when(hoaDonRepository.findByPhongId(1L)).thenReturn(List.of(prevPaidInvoice));
+        when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
+                1L, "KHACH_THUE", TrangThaiSuaChua.DA_SUA)).thenReturn(Collections.emptyList());
+        when(hoaDonRepository.findByMaHoaDon(anyString())).thenReturn(Optional.empty());
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
+            HoaDon saved = inv.getArgument(0);
+            saved.setId(999L);
+            return saved;
+        });
+        when(thanhToanRepository.sumSoTienByHoaDonId(999L)).thenReturn(BigDecimal.ZERO);
+        when(chiTietHoaDonRepository.findByHoaDonId(999L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(999L)).thenReturn(Collections.emptyList());
+
+        HoaDonResponse created = hoaDonService.create(req);
+
+        // Tiền phòng 3.500.000 + Điện cộng dồn tháng 11 (280.000) = 3.780.000 đ
+        assertEquals(0, BigDecimal.valueOf(280000).compareTo(created.getTienDien()));
+        assertEquals(0, BigDecimal.valueOf(3780000).compareTo(created.getTongTien()));
+        assertNotNull(priorDien.getHoaDon());
+        assertEquals(999L, priorDien.getHoaDon().getId());
+        verify(chiSoDienNuocRepository).save(priorDien);
     }
 }

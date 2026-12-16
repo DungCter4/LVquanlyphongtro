@@ -15,4 +15,6 @@ public interface ChiSoDienNuocRepository extends JpaRepository<ChiSoDienNuoc, Lo
     Optional<ChiSoDienNuoc> findByPhongIdAndThangAndNamAndLoai(Long phongId, Integer thang, Integer nam, LoaiDienNuoc loai);
     boolean existsByPhongIdAndThangAndNamAndLoai(Long phongId, Integer thang, Integer nam, LoaiDienNuoc loai);
     Optional<ChiSoDienNuoc> findTopByPhongIdAndLoaiOrderByNamDescThangDesc(Long phongId, LoaiDienNuoc loai);
+    List<ChiSoDienNuoc> findByPhongIdAndHoaDonIsNull(Long phongId);
+    List<ChiSoDienNuoc> findByHoaDonId(Long hoaDonId);
 }
