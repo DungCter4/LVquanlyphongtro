@@ -23,6 +23,7 @@ import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -313,14 +314,21 @@ public class HoaDonServiceImpl implements HoaDonService {
 
         BigDecimal tongTien = tienPhong.add(tienDien).add(tienNuoc).add(tienDichVu).add(tienSuaChua);
 
-        // 7. Tính hạn thanh toán mặc định
+        // 7. Tính hạn thanh toán mặc định (đúng ngày đóng tiền trong kỳ hóa đơn)
         LocalDate hanThanhToan = request.getHanThanhToan();
         if (hanThanhToan == null) {
             int payDay = hopDong.getNgayThanhToanHangThang() != null
                     ? Math.min(28, Math.max(1, hopDong.getNgayThanhToanHangThang()))
                     : 5;
-            LocalDate nextMonth = LocalDate.of(request.getNam(), request.getThang(), 1).plusMonths(1);
-            hanThanhToan = LocalDate.of(nextMonth.getYear(), nextMonth.getMonthValue(), payDay);
+            LocalDate scheduledDue = LocalDate.of(request.getNam(), request.getThang(), payDay);
+            if (hopDong.getNgayBatDau() != null
+                    && hopDong.getNgayBatDau().getYear() == request.getNam()
+                    && hopDong.getNgayBatDau().getMonthValue() == request.getThang()
+                    && hopDong.getNgayBatDau().isAfter(scheduledDue)) {
+                hanThanhToan = hopDong.getNgayBatDau();
+            } else {
+                hanThanhToan = scheduledDue;
+            }
         }
 
         String maHoaDon = String.format("HD-%d%02d-%s", request.getNam(), request.getThang(), phong.getMaPhong());
@@ -631,6 +639,15 @@ public class HoaDonServiceImpl implements HoaDonService {
         BigDecimal daThanhToanMoi = daThanhToan.add(request.getSoTien());
         if (daThanhToanMoi.compareTo(hoaDon.getTongTien()) >= 0) {
             hoaDon.setTrangThai(TrangThaiHoaDon.DA_THANH_TOAN);
+            List<ThanhToan> staleVnpay = thanhToanRepository.findByHoaDonIdAndTrangThaiAndKenhThanhToan(
+                    hoaDonId, TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY");
+            if (staleVnpay != null && !staleVnpay.isEmpty()) {
+                for (ThanhToan stale : staleVnpay) {
+                    stale.setTrangThai(TrangThaiThanhToan.THAT_BAI);
+                    stale.setGhiChu("Phiên VNPay đã hết hạn hoặc hóa đơn đã thanh toán");
+                }
+                thanhToanRepository.saveAll(staleVnpay);
+            }
         } else {
             hoaDon.setTrangThai(TrangThaiHoaDon.THANH_TOAN_MOT_PHAN);
         }
@@ -755,18 +772,27 @@ public class HoaDonServiceImpl implements HoaDonService {
     }
 
     /**
-     * Tự động đánh dấu QUA_HAN cho các hóa đơn CHUA_THANH_TOAN đã vượt quá ngày han_thanh_toan.
+     * Tự động đánh dấu QUA_HAN cho các hóa đơn CHUA_THANH_TOAN / THANH_TOAN_MOT_PHAN đã vượt quá ngày han_thanh_toan.
      */
     @Override
     @Scheduled(cron = "0 5 1 * * *")
     @Transactional
     public void syncOverdueInvoices() {
         LocalDate today = LocalDate.now();
-        List<HoaDon> unpaid = hoaDonRepository.findByTrangThai(TrangThaiHoaDon.CHUA_THANH_TOAN);
+        List<HoaDon> unpaid = hoaDonRepository.findByTrangThaiIn(
+                List.of(TrangThaiHoaDon.CHUA_THANH_TOAN, TrangThaiHoaDon.THANH_TOAN_MOT_PHAN));
+        if (unpaid == null) {
+            return;
+        }
         for (HoaDon hd : unpaid) {
             if (hd.getHanThanhToan() != null && hd.getHanThanhToan().isBefore(today)) {
-                hd.setTrangThai(TrangThaiHoaDon.QUA_HAN);
-                hoaDonRepository.save(hd);
+                BigDecimal paid = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
+                if (paid == null) paid = BigDecimal.ZERO;
+                BigDecimal total = hd.getTongTien() != null ? hd.getTongTien() : BigDecimal.ZERO;
+                if (total.subtract(paid).compareTo(BigDecimal.ZERO) > 0) {
+                    hd.setTrangThai(TrangThaiHoaDon.QUA_HAN);
+                    hoaDonRepository.save(hd);
+                }
             }
         }
     }
@@ -890,6 +916,15 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .filter(tt -> tt.getTrangThai() == TrangThaiThanhToan.CHO_XAC_NHAN)
                 .count();
 
+        LocalDate today = LocalDate.now();
+        long soNgayQuaHan = (hd.getTrangThai() != TrangThaiHoaDon.DA_HUY
+                && hd.getTrangThai() != TrangThaiHoaDon.DA_THANH_TOAN
+                && conLai.compareTo(BigDecimal.ZERO) > 0
+                && hd.getHanThanhToan() != null
+                && today.isAfter(hd.getHanThanhToan()))
+                ? ChronoUnit.DAYS.between(hd.getHanThanhToan(), today)
+                : 0L;
+
         return HoaDonResponse.builder()
                 .id(hd.getId())
                 .maHoaDon(hd.getMaHoaDon())
@@ -911,6 +946,7 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .conLai(conLai)
                 .trangThai(hd.getTrangThai())
                 .hanThanhToan(hd.getHanThanhToan())
+                .soNgayQuaHan(soNgayQuaHan)
                 .ngayTao(hd.getCreatedAt())
                 .ghiChu(hd.getGhiChu())
                 .soPhieuChoDuyet(soPhieuChoDuyet)

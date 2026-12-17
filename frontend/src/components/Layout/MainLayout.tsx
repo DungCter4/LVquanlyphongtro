@@ -410,6 +410,16 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         return { color: 'red', label: 'Biên lai bị từ chối' };
       case 'NHAC_NO_HOA_DON':
         return { color: 'red', label: 'Nhắc nợ tiền phòng' };
+      case 'NHAC_SAP_DEN_HAN':
+        return { color: 'gold', label: 'Sắp tới ngày đóng tiền' };
+      case 'HOA_DON_MOI':
+        return { color: 'blue', label: 'Hóa đơn tháng mới' };
+      case 'HOA_DON_DEN_HAN':
+        return { color: 'orange', label: 'Đến hạn thanh toán' };
+      case 'CAP_NHAT_DIEN_NUOC_HOA_DON':
+        return { color: 'cyan', label: 'Cập nhật điện nước' };
+      case 'CANH_BAO_THU_TIEN':
+        return { color: 'volcano', label: 'Cảnh báo thu tiền' };
       case 'HOA_DON_QUA_HAN':
         return { color: 'red', label: 'Hóa đơn quá hạn' };
       case 'HOP_DONG_SAP_HET_HAN':
@@ -1111,6 +1121,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           ) : null,
           selectedNotif?.loai?.startsWith('THANH_TOAN_') ||
           selectedNotif?.loai === 'NHAC_NO_HOA_DON' ||
+          selectedNotif?.loai === 'NHAC_SAP_DEN_HAN' ||
+          selectedNotif?.loai === 'HOA_DON_MOI' ||
+          selectedNotif?.loai === 'HOA_DON_DEN_HAN' ||
+          selectedNotif?.loai === 'CAP_NHAT_DIEN_NUOC_HOA_DON' ||
+          selectedNotif?.loai === 'CANH_BAO_THU_TIEN' ||
           selectedNotif?.loai === 'HOA_DON_QUA_HAN' ? (
             <Button
               key="invoice"

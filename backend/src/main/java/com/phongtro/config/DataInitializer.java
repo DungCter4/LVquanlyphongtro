@@ -58,6 +58,7 @@ public class DataInitializer implements CommandLineRunner {
         migrateLegacy2024DatesToCurrentTimeline();
         migrateLegacyPerUseServices();
         backfillPaymentStatuses();
+        expireStaleVnpayTransactions();
         backfillMeterInvoiceLinks();
         ensureRoomPhotosAndInterior();
         hopDongService.syncContractStatuses();
@@ -422,5 +423,21 @@ public class DataInitializer implements CommandLineRunner {
         if (updated > 0) {
             log.info("[DataInitializer] Đã chuẩn hóa trạng thái/kênh cho {} bản ghi thanh toán cũ.", updated);
         }
+    }
+
+    private void expireStaleVnpayTransactions() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(15);
+        List<ThanhToan> staleVnpay = thanhToanRepository
+                .findByTrangThaiAndKenhThanhToanAndNgayThanhToanBefore(
+                        TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY", cutoff);
+        if (staleVnpay == null || staleVnpay.isEmpty()) {
+            return;
+        }
+        for (ThanhToan tt : staleVnpay) {
+            tt.setTrangThai(TrangThaiThanhToan.THAT_BAI);
+            tt.setGhiChu("Phiên VNPay đã hết hạn (quá 15 phút)");
+        }
+        thanhToanRepository.saveAll(staleVnpay);
+        log.info("[DataInitializer] Đã tự động dọn {} phiên VNPay bỏ dở quá 15 phút.", staleVnpay.size());
     }
 }

@@ -113,6 +113,7 @@ class HoaDonServiceTest {
         // 3,500,000 + 350,000 + 200,000 + 100,000 = 4,150,000
         assertEquals(0, BigDecimal.valueOf(4150000).compareTo(res.getTongTien()));
         assertEquals(TrangThaiHoaDon.CHUA_THANH_TOAN, res.getTrangThai());
+        assertEquals(java.time.LocalDate.of(2026, 12, 5), res.getHanThanhToan());
     }
 
     @Test
@@ -522,5 +523,46 @@ class HoaDonServiceTest {
         assertNotNull(priorDien.getHoaDon());
         assertEquals(999L, priorDien.getHoaDon().getId());
         verify(chiSoDienNuocRepository).save(priorDien);
+    }
+
+    @Test
+    @DisplayName("Hóa đơn quá hạn trả đúng soNgayQuaHan và khi thu đủ tiền sẽ đóng các phiên VNPay bỏ dở")
+    void buildResponse_OverdueDaysAndFullCashClosesPendingVnpay() {
+        HoaDon hd = HoaDon.builder()
+                .id(505L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).tongTien(BigDecimal.valueOf(3500000))
+                .hanThanhToan(java.time.LocalDate.now().minusDays(4))
+                .trangThai(TrangThaiHoaDon.QUA_HAN).build();
+
+        when(hoaDonRepository.findById(505L)).thenReturn(Optional.of(hd));
+        when(thanhToanRepository.sumSoTienByHoaDonId(505L)).thenReturn(BigDecimal.ZERO);
+        when(chiTietHoaDonRepository.findByHoaDonId(505L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(505L)).thenReturn(Collections.emptyList());
+
+        HoaDonResponse detail = hoaDonService.getById(505L);
+        assertEquals(4L, detail.getSoNgayQuaHan());
+
+        ThanhToan staleVnpay = ThanhToan.builder()
+                .id(888L).hoaDon(hd).soTien(BigDecimal.valueOf(3500000))
+                .kenhThanhToan("VNPAY")
+                .trangThai(com.phongtro.enums.TrangThaiThanhToan.CHO_THANH_TOAN)
+                .build();
+        when(thanhToanRepository.findByHoaDonIdAndTrangThaiAndKenhThanhToan(
+                505L, com.phongtro.enums.TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY"))
+                .thenReturn(List.of(staleVnpay));
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(thanhToanRepository.sumSoTienByHoaDonId(505L))
+                .thenReturn(BigDecimal.ZERO)
+                .thenReturn(BigDecimal.valueOf(3500000));
+
+        HoaDonResponse paid = hoaDonService.thanhToan(505L, ThanhToanRequest.builder()
+                .soTien(BigDecimal.valueOf(3500000))
+                .phuongThuc(PhuongThucThanhToan.TIEN_MAT)
+                .build());
+
+        assertEquals(TrangThaiHoaDon.DA_THANH_TOAN, paid.getTrangThai());
+        assertEquals(0L, paid.getSoNgayQuaHan());
+        assertEquals(com.phongtro.enums.TrangThaiThanhToan.THAT_BAI, staleVnpay.getTrangThai());
+        verify(thanhToanRepository).saveAll(List.of(staleVnpay));
     }
 }

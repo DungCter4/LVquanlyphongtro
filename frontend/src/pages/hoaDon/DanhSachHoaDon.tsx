@@ -61,7 +61,6 @@ import {
   HopDongItem,
   ChiTietKhoanThu,
   LichSuThanhToanItem,
-  TrangThaiThanhToan,
 } from '../../api/mockData';
 import { PaymentConfig, hoaDonApi, thanhToanApi } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
@@ -99,26 +98,42 @@ function buildVietQrImageUrl(
   )}-${encodeURIComponent(cfg.vietQrTemplate || 'compact2')}.png?${params.toString()}`;
 }
 
-function getChannelLabel(tt: LichSuThanhToanItem): string {
-  if (tt.kenhThanhToan === 'VNPAY') return 'VNPay';
-  if (tt.kenhThanhToan === 'VIETQR') return 'VietQR';
-  return tt.phuongThuc === 'CHUYEN_KHOAN' ? 'Chuyển khoản' : 'Tiền mặt';
+function getShortPaymentMethod(tt: LichSuThanhToanItem): { label: string; color: string } {
+  if (tt.kenhThanhToan === 'VNPAY') return { label: 'VNPay', color: 'purple' };
+  if (tt.kenhThanhToan === 'VIETQR') return { label: 'VietQR', color: 'geekblue' };
+  if (tt.phuongThuc === 'CHUYEN_KHOAN') return { label: 'Chuyển khoản', color: 'geekblue' };
+  return { label: 'Tiền mặt', color: 'green' };
 }
 
-function getPaymentStatusMeta(status?: TrangThaiThanhToan): { color: string; label: string } {
-  switch (status) {
-    case 'CHO_XAC_NHAN':
-      return { color: 'gold', label: 'Chờ chủ trọ duyệt' };
-    case 'CHO_THANH_TOAN':
-      return { color: 'processing', label: 'Đang chờ VNPay' };
-    case 'TU_CHOI':
-      return { color: 'error', label: 'Bị từ chối' };
-    case 'THAT_BAI':
-      return { color: 'default', label: 'Không thành công' };
-    case 'THANH_CONG':
-    default:
-      return { color: 'success', label: 'Thành công' };
+function getOverdueDays(inv: HoaDonItem): number {
+  if (
+    !inv ||
+    inv.trangThai === TrangThaiHoaDon.DA_THANH_TOAN ||
+    inv.trangThai === TrangThaiHoaDon.DA_HUY ||
+    (inv.conLai || 0) <= 0
+  ) {
+    return 0;
   }
+  const backendDays = inv.soNgayQuaHan || 0;
+  let clientDays = 0;
+  if (inv.hanThanhToan) {
+    const todayStart = dayjs(getTodayVNISO()).startOf('day');
+    const dueStart = dayjs(inv.hanThanhToan.slice(0, 10)).startOf('day');
+    if (dueStart.isValid() && todayStart.isAfter(dueStart)) {
+      clientDays = todayStart.diff(dueStart, 'day');
+    }
+  }
+  return Math.max(0, backendDays, clientDays);
+}
+
+function getConfirmedPaymentsChrono(inv: HoaDonItem): LichSuThanhToanItem[] {
+  return (inv.lichSuThanhToan || [])
+    .filter((tt) => !tt.trangThai || tt.trangThai === 'THANH_CONG')
+    .slice()
+    .sort((a, b) => {
+      const timeCmp = (a.ngayThanhToan || '').localeCompare(b.ngayThanhToan || '');
+      return timeCmp !== 0 ? timeCmp : (a.id || 0) - (b.id || 0);
+    });
 }
 
 export const DanhSachHoaDon: React.FC = () => {
@@ -466,8 +481,23 @@ export const DanhSachHoaDon: React.FC = () => {
     return rows;
   };
 
-  const getStatusTag = (st: TrangThaiHoaDon) => {
-    switch (st) {
+  const getStatusTag = (inv: HoaDonItem) => {
+    const overdueDays = getOverdueDays(inv);
+    if (overdueDays > 0) {
+      return (
+        <Space size={4} wrap>
+          <Tag color="red" style={{ margin: 0, fontWeight: 600 }}>
+            Quá hạn {overdueDays} ngày
+          </Tag>
+          {inv.trangThai === TrangThaiHoaDon.THANH_TOAN_MOT_PHAN && (
+            <Tag color="warning" style={{ margin: 0 }}>
+              Đóng 1 phần
+            </Tag>
+          )}
+        </Space>
+      );
+    }
+    switch (inv.trangThai) {
       case TrangThaiHoaDon.DA_THANH_TOAN:
         return <Tag color="success">Đã thanh toán</Tag>;
       case TrangThaiHoaDon.THANH_TOAN_MOT_PHAN:
@@ -479,7 +509,7 @@ export const DanhSachHoaDon: React.FC = () => {
       case TrangThaiHoaDon.DA_HUY:
         return <Tag color="default">Đã hủy</Tag>;
       default:
-        return <Tag>{st}</Tag>;
+        return <Tag>{inv.trangThai}</Tag>;
     }
   };
 
@@ -506,8 +536,11 @@ export const DanhSachHoaDon: React.FC = () => {
     );
     const payDay = Math.min(28, Math.max(1, activeContract?.ngayThanhToanHangThang || 5));
     let dueDate = dayjs(`${targetNam}-${String(targetThang).padStart(2, '0')}-01`).date(payDay);
-    if (dueDate.isBefore(dayjs(), 'day')) {
-      dueDate = dayjs().add(5, 'day');
+    if (activeContract?.ngayBatDau) {
+      const start = dayjs(activeContract.ngayBatDau);
+      if (start.isValid() && start.year() === targetNam && start.month() + 1 === targetThang && start.isAfter(dueDate, 'day')) {
+        dueDate = start;
+      }
     }
 
     setSelectedCreatePhongId(firstOccupied?.id);
@@ -931,7 +964,7 @@ export const DanhSachHoaDon: React.FC = () => {
       | { kind: 'PAID'; invoice: HoaDonItem }
       | { kind: 'PARTIAL'; invoice: HoaDonItem; missingUtility: boolean }
       | { kind: 'UNPAID'; invoice: HoaDonItem; missingUtility: boolean }
-      | { kind: 'OVERDUE'; invoice: HoaDonItem; missingUtility: boolean }
+      | { kind: 'OVERDUE'; invoice: HoaDonItem; missingUtility: boolean; overdueDays: number }
       | { kind: 'MISSING'; thang: number; nam: number; payDay: number }
       | { kind: 'PENDING_DAY'; thang: number; nam: number; payDay: number }
       | { kind: 'NA' };
@@ -964,17 +997,18 @@ export const DanhSachHoaDon: React.FC = () => {
         if (inv) {
           expectedCount++;
           const missingUtility = inv.tienDien === 0 || inv.tienNuoc === 0;
-          if (inv.trangThai === TrangThaiHoaDon.DA_THANH_TOAN) {
+          const overdueDays = getOverdueDays(inv);
+          if (inv.trangThai === TrangThaiHoaDon.DA_THANH_TOAN || (inv.conLai || 0) <= 0) {
             paidCount++;
             cells[p.key] = { kind: 'PAID', invoice: inv };
+          } else if (overdueDays > 0 || inv.trangThai === TrangThaiHoaDon.QUA_HAN) {
+            unpaidCount++;
+            totalDebt += inv.conLai || 0;
+            cells[p.key] = { kind: 'OVERDUE', invoice: inv, missingUtility, overdueDays };
           } else if (inv.trangThai === TrangThaiHoaDon.THANH_TOAN_MOT_PHAN) {
             unpaidCount++;
             totalDebt += inv.conLai || 0;
             cells[p.key] = { kind: 'PARTIAL', invoice: inv, missingUtility };
-          } else if (inv.trangThai === TrangThaiHoaDon.QUA_HAN) {
-            unpaidCount++;
-            totalDebt += inv.conLai || 0;
-            cells[p.key] = { kind: 'OVERDUE', invoice: inv, missingUtility };
           } else {
             unpaidCount++;
             totalDebt += inv.conLai || 0;
@@ -1075,29 +1109,37 @@ export const DanhSachHoaDon: React.FC = () => {
     {
       title: 'Hóa đơn / Kỳ',
       key: 'maHoaDonKy',
-      render: (_: any, r: HoaDonItem) => (
-        <div style={{ whiteSpace: 'nowrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Button
-              type="link"
-              size="small"
-              onClick={() => {
-                setSelectedInvoice(r);
-                setIsDetailModalOpen(true);
-              }}
-              style={{ padding: 0, fontWeight: 700, color: '#1d4ed8', height: 'auto' }}
-            >
-              {r.maHoaDon}
-            </Button>
-            <Tag color="blue" style={{ margin: 0, fontSize: 11 }}>
-              T{r.thang}/{r.nam}
-            </Tag>
+      render: (_: any, r: HoaDonItem) => {
+        const overdueDays = getOverdueDays(r);
+        return (
+          <div style={{ whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  setSelectedInvoice(r);
+                  setIsDetailModalOpen(true);
+                }}
+                style={{ padding: 0, fontWeight: 700, color: '#1d4ed8', height: 'auto' }}
+              >
+                {r.maHoaDon}
+              </Button>
+              <Tag color="blue" style={{ margin: 0, fontSize: 11 }}>
+                T{r.thang}/{r.nam}
+              </Tag>
+            </div>
+            <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+              Hạn nộp: {formatDateVN(r.hanThanhToan)}
+              {overdueDays > 0 && (
+                <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                  {' '}• Quá hạn {overdueDays} ngày
+                </span>
+              )}
+            </div>
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-            Hạn nộp: {formatDateVN(r.hanThanhToan)}
-          </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       title: 'Phòng & Khách thuê',
@@ -1164,9 +1206,7 @@ export const DanhSachHoaDon: React.FC = () => {
       key: 'lichSuThanhToan',
       render: (_: any, r: HoaDonItem) => {
         const payments = r.lichSuThanhToan || [];
-        const confirmedPayments = payments.filter(
-          (tt) => !tt.trangThai || tt.trangThai === 'THANH_CONG'
-        );
+        const confirmedPayments = getConfirmedPaymentsChrono(r);
         const pendingCount =
           r.soPhieuChoDuyet ||
           payments.filter((tt) => tt.trangThai === 'CHO_XAC_NHAN').length;
@@ -1174,12 +1214,12 @@ export const DanhSachHoaDon: React.FC = () => {
 
         const historyPopover = (
           <Popover
-            title={`Lịch sử giao dịch (${payments.length} lượt)`}
+            title={`Thanh toán Tháng ${r.thang}/${r.nam} (${confirmedPayments.length} lần)`}
             trigger="click"
             content={
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 260, maxWidth: 340 }}>
-                {payments.map((tt, idx) => {
-                  const stMeta = getPaymentStatusMeta(tt.trangThai);
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 250, maxWidth: 330 }}>
+                {confirmedPayments.map((tt, idx) => {
+                  const methodMeta = getShortPaymentMethod(tt);
                   return (
                     <div
                       key={tt.id || idx}
@@ -1190,25 +1230,20 @@ export const DanhSachHoaDon: React.FC = () => {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <strong style={{ color: tt.trangThai === 'TU_CHOI' || tt.trangThai === 'THAT_BAI' ? '#64748b' : '#059669' }}>
-                          {fmtVnd(tt.soTien)} ({getChannelLabel(tt)})
-                        </strong>
-                        <Tag color={stMeta.color} style={{ margin: 0, fontSize: 11 }}>
-                          {stMeta.label}
+                        <span>
+                          <strong>Lần {idx + 1}:</strong>{' '}
+                          <strong style={{ color: '#059669' }}>{fmtVnd(tt.soTien)}</strong>
+                        </span>
+                        <Tag color={methodMeta.color} style={{ margin: 0, fontSize: 11 }}>
+                          {methodMeta.label}
                         </Tag>
                       </div>
-                      <div style={{ color: '#1e293b', marginTop: 2 }}>
-                        Xác nhận: <strong>{tt.nguoiXacNhan || 'Quản lý / Nhân viên'}</strong>
+                      <div style={{ color: '#64748b', marginTop: 2 }}>
+                        {formatDateTimeVN(tt.ngayThanhToan)} • {tt.kenhThanhToan === 'VNPAY' ? 'VNPay' : tt.nguoiXacNhan || 'Quản lý'}
                       </div>
-                      <div style={{ color: '#64748b' }}>
-                        Thời gian: {formatDateTimeVN(tt.ngayThanhToan)}
-                      </div>
-                      {tt.lyDoTuChoi && (
-                        <div style={{ color: '#dc2626', marginTop: 2 }}>Lý do từ chối: {tt.lyDoTuChoi}</div>
-                      )}
                       {tt.anhBienLai && (
                         <div style={{ marginTop: 4 }}>
-                          <Image src={tt.anhBienLai} width={64} height={64} style={{ objectFit: 'cover', borderRadius: 6 }} />
+                          <Image src={tt.anhBienLai} width={56} height={56} style={{ objectFit: 'cover', borderRadius: 6 }} />
                         </div>
                       )}
                     </div>
@@ -1218,7 +1253,7 @@ export const DanhSachHoaDon: React.FC = () => {
             }
           >
             <Tag color="blue" style={{ margin: 0, fontSize: 11, cursor: 'pointer' }}>
-              {payments.length} giao dịch
+              {confirmedPayments.length} lần đóng
             </Tag>
           </Popover>
         );
@@ -1227,36 +1262,29 @@ export const DanhSachHoaDon: React.FC = () => {
           return (
             <div style={{ fontSize: 12, lineHeight: 1.5 }}>
               {pendingCount > 0 ? (
-                <Space size={6} wrap>
-                  <Tag
-                    color="gold"
-                    icon={<ClockCircleOutlined />}
-                    style={{ margin: 0, cursor: !isTenant ? 'pointer' : 'default' }}
-                    onClick={() => {
-                      if (!isTenant) setIsApprovalModalOpen(true);
-                    }}
-                  >
-                    Chờ duyệt ({pendingCount})
-                  </Tag>
-                  {historyPopover}
-                </Space>
+                <Tag
+                  color="gold"
+                  icon={<ClockCircleOutlined />}
+                  style={{ margin: 0, cursor: !isTenant ? 'pointer' : 'default' }}
+                  onClick={() => {
+                    if (!isTenant) setIsApprovalModalOpen(true);
+                  }}
+                >
+                  Chờ duyệt ({pendingCount})
+                </Tag>
               ) : rejectedCount > 0 ? (
-                <Space size={6} wrap>
-                  <Tag color="error" style={{ margin: 0 }}>
-                    Biên lai bị từ chối ({rejectedCount})
-                  </Tag>
-                  {historyPopover}
-                </Space>
+                <Tag color="error" style={{ margin: 0 }}>
+                  Biên lai bị từ chối ({rejectedCount})
+                </Tag>
               ) : (
-                <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>
-                  {payments.length > 0 ? 'Chưa hoàn tất thanh toán' : 'Chưa thu tiền'}
-                </span>
+                <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Chưa thu tiền</span>
               )}
             </div>
           );
         }
 
-        const latest = confirmedPayments[0];
+        const latest = confirmedPayments[confirmedPayments.length - 1];
+        const latestMethod = getShortPaymentMethod(latest);
         return (
           <div style={{ fontSize: 12, lineHeight: 1.45, minWidth: 195 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1264,18 +1292,12 @@ export const DanhSachHoaDon: React.FC = () => {
                 +{fmtVnd(latest.soTien)}
               </strong>
               <Tag
-                color={
-                  latest.kenhThanhToan === 'VNPAY'
-                    ? 'purple'
-                    : latest.phuongThuc === 'CHUYEN_KHOAN'
-                      ? 'geekblue'
-                      : 'green'
-                }
+                color={latestMethod.color}
                 style={{ margin: 0, fontSize: 11, lineHeight: '16px', padding: '0 5px' }}
               >
-                {getChannelLabel(latest)}
+                {latestMethod.label}
               </Tag>
-              {payments.length > 1 && historyPopover}
+              {confirmedPayments.length > 1 && historyPopover}
             </div>
             {pendingCount > 0 && (
               <div style={{ marginTop: 3 }}>
@@ -1293,7 +1315,7 @@ export const DanhSachHoaDon: React.FC = () => {
             )}
             <div style={{ color: '#1e293b', whiteSpace: 'nowrap', marginTop: 2 }}>
               <UserOutlined style={{ color: '#2563eb', marginRight: 4 }} />
-              <strong>{latest.nguoiXacNhan || 'Quản lý / Nhân viên'}</strong>
+              <strong>{latest.kenhThanhToan === 'VNPAY' ? 'VNPay' : latest.nguoiXacNhan || 'Quản lý / Nhân viên'}</strong>
             </div>
             <div style={{ color: '#64748b', whiteSpace: 'nowrap' }}>
               <CalendarOutlined style={{ marginRight: 4 }} />
@@ -1307,7 +1329,7 @@ export const DanhSachHoaDon: React.FC = () => {
       title: 'Trạng thái',
       dataIndex: 'trangThai',
       key: 'trangThai',
-      render: (st: TrangThaiHoaDon) => getStatusTag(st),
+      render: (_: TrangThaiHoaDon, record: HoaDonItem) => getStatusTag(record),
     },
     {
       title: 'Thao tác',
@@ -1498,16 +1520,20 @@ export const DanhSachHoaDon: React.FC = () => {
               {monthlyAudit.unpaidAlerts.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                   <strong style={{ color: '#9a3412', fontSize: 12 }}>💸 Chưa đóng đủ tiền:</strong>
-                  {monthlyAudit.unpaidAlerts.slice(0, 6).map((inv) => (
-                    <Tag
-                      key={inv.id}
-                      color={inv.trangThai === TrangThaiHoaDon.QUA_HAN ? 'red' : 'orange'}
-                      style={{ margin: 0, cursor: 'pointer', fontWeight: 600 }}
-                      onClick={() => handleOpenPay(inv)}
-                    >
-                      {inv.maPhong} (T{String(inv.thang).padStart(2, '0')}/{inv.nam}: nợ {fmtVnd(inv.conLai)})
-                    </Tag>
-                  ))}
+                  {monthlyAudit.unpaidAlerts.slice(0, 6).map((inv) => {
+                    const od = getOverdueDays(inv);
+                    return (
+                      <Tag
+                        key={inv.id}
+                        color={od > 0 || inv.trangThai === TrangThaiHoaDon.QUA_HAN ? 'red' : 'orange'}
+                        style={{ margin: 0, cursor: 'pointer', fontWeight: 600 }}
+                        onClick={() => handleOpenPay(inv)}
+                      >
+                        {inv.maPhong} (T{String(inv.thang).padStart(2, '0')}/{inv.nam}
+                        {od > 0 ? ` • Quá hạn ${od} ngày` : ''} • Nợ {fmtVnd(inv.conLai)})
+                      </Tag>
+                    );
+                  })}
                   {monthlyAudit.unpaidAlerts.length > 6 && (
                     <Text type="secondary" style={{ fontSize: 12 }}>
                       và {monthlyAudit.unpaidAlerts.length - 6} hóa đơn khác...
@@ -1534,17 +1560,21 @@ export const DanhSachHoaDon: React.FC = () => {
           }
           description={
             <Space wrap size={6} style={{ marginTop: 4 }}>
-              {monthlyAudit.unpaidAlerts.map((inv) => (
-                <Button
-                  key={inv.id}
-                  size="small"
-                  type="primary"
-                  danger={inv.trangThai === TrangThaiHoaDon.QUA_HAN}
-                  onClick={() => handleOpenPay(inv)}
-                >
-                  Đóng ngay T{String(inv.thang).padStart(2, '0')}/{inv.nam} ({fmtVnd(inv.conLai)})
-                </Button>
-              ))}
+              {monthlyAudit.unpaidAlerts.map((inv) => {
+                const od = getOverdueDays(inv);
+                return (
+                  <Button
+                    key={inv.id}
+                    size="small"
+                    type="primary"
+                    danger={od > 0 || inv.trangThai === TrangThaiHoaDon.QUA_HAN}
+                    onClick={() => handleOpenPay(inv)}
+                  >
+                    Đóng ngay T{String(inv.thang).padStart(2, '0')}/{inv.nam}
+                    {od > 0 ? ` (Quá hạn ${od} ngày)` : ''} • {fmtVnd(inv.conLai)}
+                  </Button>
+                );
+              })}
             </Space>
           }
         />
@@ -1894,8 +1924,12 @@ export const DanhSachHoaDon: React.FC = () => {
 
                   const isOverdue = cell.kind === 'OVERDUE';
                   const isPartial = cell.kind === 'PARTIAL';
+                  const overdueText =
+                    isOverdue && cell.overdueDays > 0
+                      ? `! Quá hạn ${cell.overdueDays} ngày`
+                      : '! Quá hạn';
                   const boxStyle = isOverdue
-                    ? { background: '#fef2f2', border: '1px solid #fca5a5', titleColor: '#b91c1c', label: '! Quá hạn' }
+                    ? { background: '#fef2f2', border: '1px solid #fca5a5', titleColor: '#b91c1c', label: overdueText }
                     : isPartial
                       ? { background: '#fefce8', border: '1px solid #fde047', titleColor: '#a16207', label: '◐ Đóng 1 phần' }
                       : { background: '#fff7ed', border: '1px solid #fdba74', titleColor: '#c2410c', label: '○ Chưa đóng' };
@@ -2160,20 +2194,10 @@ export const DanhSachHoaDon: React.FC = () => {
           <Form.Item
             label="Hạn chót thanh toán"
             name="hanThanhToan"
-            rules={[
-              { required: true, message: 'Vui lòng chọn hạn thanh toán' },
-              {
-                validator: (_, value) => {
-                  if (!value) return Promise.resolve();
-                  if (dayjs(value).isBefore(dayjs(getTodayVNISO()), 'day')) {
-                    return Promise.reject(new Error('Hạn thanh toán không được nằm trong quá khứ!'));
-                  }
-                  return Promise.resolve();
-                },
-              },
-            ]}
+            rules={[{ required: true, message: 'Vui lòng chọn hạn thanh toán' }]}
+            extra="Mặc định lấy đúng ngày đóng tiền hàng tháng theo hợp đồng (có thể chọn ngày quá khứ khi lập bù kỳ cũ)"
           >
-            <Input type="date" min={getTodayVNISO()} />
+            <Input type="date" />
           </Form.Item>
 
           {carryoverMetersForCreate.length > 0 && (
@@ -2278,7 +2302,14 @@ export const DanhSachHoaDon: React.FC = () => {
               </Col>
               <Col span={12} style={{ textAlign: 'right' }}>
                 <div><strong>Ngày xuất phiếu:</strong> {formatDateVN(activeInvoice.ngayTao)}</div>
-                <div style={{ marginTop: 4, color: '#dc2626' }}><strong>Hạn đóng tiền:</strong> {formatDateVN(activeInvoice.hanThanhToan)}</div>
+                <div style={{ marginTop: 4, color: '#dc2626' }}>
+                  <strong>Hạn đóng tiền:</strong> {formatDateVN(activeInvoice.hanThanhToan)}
+                  {getOverdueDays(activeInvoice) > 0 && (
+                    <Tag color="red" style={{ marginLeft: 6, marginRight: 0, fontWeight: 600 }}>
+                      Quá hạn {getOverdueDays(activeInvoice)} ngày
+                    </Tag>
+                  )}
+                </div>
               </Col>
             </Row>
 
@@ -2339,113 +2370,169 @@ export const DanhSachHoaDon: React.FC = () => {
               </div>
             </div>
 
-            <div style={{ marginTop: 18 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a', marginBottom: 8 }}>
-                🧾 LỊCH SỬ GIAO DỊCH &amp; BIÊN LAI THANH TOÁN
-              </div>
-              {activeInvoice.lichSuThanhToan && activeInvoice.lichSuThanhToan.length > 0 ? (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>
-                    <tr style={{ background: '#f0fdf4', borderBottom: '2px solid #bbf7d0' }}>
-                      <th style={{ padding: '7px 8px', textAlign: 'center' }}>Lần</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'left' }}>Thời gian</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'left' }}>Xác nhận / Trạng thái</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'left' }}>Kênh &amp; Chi tiết</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'center' }}>Biên lai</th>
-                      <th style={{ padding: '7px 8px', textAlign: 'right' }}>Số tiền</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeInvoice.lichSuThanhToan.map((tt, idx) => {
-                      const stMeta = getPaymentStatusMeta(tt.trangThai);
-                      const isConfirmed = !tt.trangThai || tt.trangThai === 'THANH_CONG';
-                      return (
-                        <tr key={tt.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                          <td style={{ padding: '7px 8px', textAlign: 'center', color: '#64748b' }}>
-                            {activeInvoice.lichSuThanhToan!.length - idx}
-                          </td>
-                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
-                            {formatDateTimeVN(tt.ngayThanhToan)}
-                          </td>
-                          <td style={{ padding: '7px 8px' }}>
-                            <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                              {tt.nguoiXacNhan || 'Quản lý / Nhân viên'}
+            {(() => {
+              const confirmedPayments = getConfirmedPaymentsChrono(activeInvoice);
+              const pendingReceipts = (activeInvoice.lichSuThanhToan || []).filter(
+                (tt) => tt.trangThai === 'CHO_XAC_NHAN'
+              );
+              const rejectedReceipts = (activeInvoice.lichSuThanhToan || []).filter(
+                (tt) => tt.trangThai === 'TU_CHOI'
+              );
+              return (
+                <div style={{ marginTop: 18 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a', marginBottom: 8 }}>
+                    🧾 LỊCH SỬ THANH TOÁN — TIỀN PHÒNG THÁNG {activeInvoice.thang}/{activeInvoice.nam}
+                  </div>
+
+                  {confirmedPayments.length > 0 ? (
+                    <>
+                      <div
+                        style={{
+                          background: '#f0fdf4',
+                          border: '1px solid #bbf7d0',
+                          borderRadius: 8,
+                          padding: '10px 14px',
+                          marginBottom: 10,
+                          fontSize: 13,
+                        }}
+                      >
+                        <div style={{ color: '#0f172a', marginBottom: 4 }}>
+                          <strong>Trả cho:</strong> Tiền phòng &amp; dịch vụ{' '}
+                          <strong style={{ color: '#1e3a8a' }}>
+                            Tháng {activeInvoice.thang}/{activeInvoice.nam}
+                          </strong>{' '}
+                          — Phòng <strong>{activeInvoice.maPhong}</strong>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                          <strong>
+                            Số lần thanh toán:{' '}
+                            <span style={{ color: '#15803d' }}>
+                              {confirmedPayments.length > 1
+                                ? `Chia làm ${confirmedPayments.length} lần`
+                                : '1 lần'}
+                            </span>
+                          </strong>
+                          {confirmedPayments.map((tt, idx) => {
+                            const methodMeta = getShortPaymentMethod(tt);
+                            return (
+                              <Tag key={tt.id || idx} color={methodMeta.color} style={{ margin: 0, fontSize: 12 }}>
+                                Lần {idx + 1}: {fmtVnd(tt.soTien)} ({methodMeta.label})
+                              </Tag>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                        <thead>
+                          <tr style={{ background: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
+                            <th style={{ padding: '7px 8px', textAlign: 'center' }}>Lần</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'left' }}>Kỳ thanh toán</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'center' }}>Phương thức</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'left' }}>Thời gian</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'left' }}>Xác nhận</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'right' }}>Số tiền</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {confirmedPayments.map((tt, idx) => {
+                            const methodMeta = getShortPaymentMethod(tt);
+                            const verifier =
+                              tt.kenhThanhToan === 'VNPAY'
+                                ? 'VNPay'
+                                : tt.nguoiXacNhan || 'Quản lý / Nhân viên';
+                            return (
+                              <tr key={tt.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                <td style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
+                                  Lần {idx + 1}
+                                </td>
+                                <td style={{ padding: '7px 8px', color: '#0f172a' }}>
+                                  Tiền phòng <strong>T{activeInvoice.thang}/{activeInvoice.nam}</strong>
+                                </td>
+                                <td style={{ padding: '7px 8px', textAlign: 'center' }}>
+                                  <Tag color={methodMeta.color} style={{ margin: 0 }}>
+                                    {methodMeta.label}
+                                  </Tag>
+                                </td>
+                                <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', color: '#475569' }}>
+                                  {formatDateTimeVN(tt.ngayThanhToan)}
+                                </td>
+                                <td style={{ padding: '7px 8px' }}>
+                                  <Space size={6}>
+                                    <span style={{ fontWeight: 600, color: '#0f172a' }}>{verifier}</span>
+                                    {tt.anhBienLai && (
+                                      <Image
+                                        src={tt.anhBienLai}
+                                        width={28}
+                                        height={28}
+                                        style={{ objectFit: 'cover', borderRadius: 4, border: '1px solid #e2e8f0' }}
+                                      />
+                                    )}
+                                  </Space>
+                                </td>
+                                <td
+                                  style={{
+                                    padding: '7px 8px',
+                                    textAlign: 'right',
+                                    fontWeight: 700,
+                                    color: '#059669',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  +{fmtVnd(tt.soTien)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </>
+                  ) : (
+                    <div
+                      style={{
+                        padding: '10px 14px',
+                        background: '#f8fafc',
+                        borderRadius: 6,
+                        color: '#64748b',
+                        fontSize: 13,
+                        fontStyle: 'italic',
+                      }}
+                    >
+                      Chưa có lần thanh toán thành công nào cho hóa đơn này.
+                    </div>
+                  )}
+
+                  {(pendingReceipts.length > 0 || rejectedReceipts.length > 0) && (
+                    <Alert
+                      type={pendingReceipts.length > 0 ? 'warning' : 'error'}
+                      showIcon
+                      style={{ marginTop: 10, borderRadius: 8 }}
+                      message={
+                        pendingReceipts.length > 0
+                          ? `Có ${pendingReceipts.length} biên lai VietQR đang chờ chủ trọ duyệt`
+                          : `Có ${rejectedReceipts.length} biên lai VietQR bị từ chối`
+                      }
+                      description={
+                        <div style={{ fontSize: 12 }}>
+                          {pendingReceipts.map((tt, i) => (
+                            <div key={tt.id || i}>
+                              • Chờ duyệt: <strong>{fmtVnd(tt.soTien)}</strong> (VietQR •{' '}
+                              {formatDateTimeVN(tt.ngayThanhToan)})
                             </div>
-                            <Tag color={stMeta.color} style={{ margin: '3px 0 0', fontSize: 11 }}>
-                              {stMeta.label}
-                            </Tag>
-                          </td>
-                          <td style={{ padding: '7px 8px' }}>
-                            <Tag
-                              color={
-                                tt.kenhThanhToan === 'VNPAY'
-                                  ? 'purple'
-                                  : tt.phuongThuc === 'CHUYEN_KHOAN'
-                                    ? 'geekblue'
-                                    : 'green'
-                              }
-                              style={{ margin: 0 }}
-                            >
-                              {getChannelLabel(tt)}
-                            </Tag>
-                            {tt.nganHang && (
-                              <span style={{ marginLeft: 6, fontSize: 12, color: '#64748b' }}>
-                                ({tt.nganHang}{tt.maGiaoDich ? ` - ${tt.maGiaoDich}` : ''})
-                              </span>
-                            )}
-                            {tt.ghiChu && (
-                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{tt.ghiChu}</div>
-                            )}
-                            {tt.lyDoTuChoi && (
-                              <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2 }}>
-                                <strong>Lý do từ chối:</strong> {tt.lyDoTuChoi}
-                              </div>
-                            )}
-                          </td>
-                          <td style={{ padding: '7px 8px', textAlign: 'center' }}>
-                            {tt.anhBienLai ? (
-                              <Image
-                                src={tt.anhBienLai}
-                                width={44}
-                                height={44}
-                                style={{ objectFit: 'cover', borderRadius: 6, border: '1px solid #e2e8f0' }}
-                              />
-                            ) : (
-                              <span style={{ color: '#cbd5e1', fontSize: 12 }}>—</span>
-                            )}
-                          </td>
-                          <td
-                            style={{
-                              padding: '7px 8px',
-                              textAlign: 'right',
-                              fontWeight: 700,
-                              color: isConfirmed ? '#059669' : '#64748b',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {isConfirmed ? '+' : ''}
-                            {fmtVnd(tt.soTien)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              ) : (
-                <div
-                  style={{
-                    padding: '10px 14px',
-                    background: '#f8fafc',
-                    borderRadius: 6,
-                    color: '#64748b',
-                    fontSize: 13,
-                    fontStyle: 'italic',
-                  }}
-                >
-                  Chưa có giao dịch thu tiền cho hóa đơn này.
+                          ))}
+                          {rejectedReceipts.map((tt, i) => (
+                            <div key={tt.id || i} style={{ color: '#dc2626' }}>
+                              • Bị từ chối: <strong>{fmtVnd(tt.soTien)}</strong> (VietQR
+                              {tt.lyDoTuChoi ? ` — Lý do: ${tt.lyDoTuChoi}` : ''})
+                            </div>
+                          ))}
+                        </div>
+                      }
+                    />
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
         )}
       </Modal>
@@ -2481,9 +2568,21 @@ export const DanhSachHoaDon: React.FC = () => {
                   {activeInvoice.tenNguoiThue} (Phòng {activeInvoice.maPhong})
                 </strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>Số tiền còn phải thanh toán:</span>
                 <strong style={{ color: '#dc2626', fontSize: 17 }}>{fmtVnd(activeInvoice.conLai)}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                <span>Kỳ hóa đơn &amp; Hạn thanh toán:</span>
+                <span>
+                  <strong>Tháng {activeInvoice.thang}/{activeInvoice.nam}</strong> •{' '}
+                  {formatDateVN(activeInvoice.hanThanhToan)}
+                  {getOverdueDays(activeInvoice) > 0 && (
+                    <Tag color="red" style={{ marginLeft: 6, marginRight: 0, fontWeight: 600 }}>
+                      Quá hạn {getOverdueDays(activeInvoice)} ngày
+                    </Tag>
+                  )}
+                </span>
               </div>
             </div>
 

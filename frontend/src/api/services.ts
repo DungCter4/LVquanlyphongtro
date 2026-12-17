@@ -168,6 +168,7 @@ function mapHoaDonFromBackend(raw: any): HoaDonItem {
     conLai: Number(raw.conLai || 0),
     trangThai: raw.trangThai as TrangThaiHoaDon,
     hanThanhToan: raw.hanThanhToan || '',
+    soNgayQuaHan: raw.soNgayQuaHan != null ? Number(raw.soNgayQuaHan) : undefined,
     ngayTao: raw.ngayTao ? String(raw.ngayTao).slice(0, 10) : getTodayVNISO(),
     soPhieuChoDuyet: Number(raw.soPhieuChoDuyet || 0),
     chiTiet: (raw.chiTiet || []).map((ct: any) => ({
@@ -364,6 +365,7 @@ export interface PublicDangKyThuePayload {
 }
 
 export interface AutomationRunResult {
+  upcomingRemindersSent?: number;
   autoInvoicesCreated?: number;
   overdueInvoicesUpdated: number;
   expiringContractsUpdated: number;

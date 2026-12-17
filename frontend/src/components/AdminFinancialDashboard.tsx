@@ -394,6 +394,8 @@ export const AdminFinancialDashboard: React.FC<{
         title: 'Kết quả quét tự động hóa hệ thống',
         content: (
           <div style={{ lineHeight: 1.8 }}>
+            <div>• Nhắc trước hạn thanh toán (≤ 5 ngày): <strong>{res.upcomingRemindersSent ?? 0}</strong></div>
+            <div>• Hóa đơn tự động lập mới: <strong>{res.autoInvoicesCreated ?? 0}</strong></div>
             <div>• Hóa đơn chuyển Quá hạn: <strong>{res.overdueInvoicesUpdated}</strong></div>
             <div>• Hợp đồng chuyển Sắp hết hạn (≤ 30 ngày): <strong>{res.expiringContractsUpdated}</strong></div>
             <div>• Hợp đồng chuyển Đã hết hạn: <strong>{res.expiredContractsUpdated}</strong></div>

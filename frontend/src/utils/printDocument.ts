@@ -267,6 +267,71 @@ export function printInvoiceA4(
   paymentConfig?: PaymentConfig | null
 ): void {
   const isPaid = invoice.conLai <= 0;
+  let overdueDays = 0;
+  if (!isPaid && invoice.trangThai !== 'DA_HUY') {
+    const backendDays = invoice.soNgayQuaHan || 0;
+    let clientDays = 0;
+    if (invoice.hanThanhToan) {
+      const todayIso = getTodayVNISO();
+      const dueTime = new Date(invoice.hanThanhToan.slice(0, 10) + 'T00:00:00').getTime();
+      const todayTime = new Date(todayIso + 'T00:00:00').getTime();
+      if (!Number.isNaN(dueTime) && !Number.isNaN(todayTime) && todayTime > dueTime) {
+        clientDays = Math.round((todayTime - dueTime) / 86400000);
+      }
+    }
+    overdueDays = Math.max(backendDays, clientDays);
+  }
+
+  const confirmedPayments = (invoice.lichSuThanhToan || [])
+    .filter((tt) => !tt.trangThai || tt.trangThai === 'THANH_CONG')
+    .slice()
+    .sort((a, b) => {
+      const timeCmp = (a.ngayThanhToan || '').localeCompare(b.ngayThanhToan || '');
+      return timeCmp !== 0 ? timeCmp : (a.id || 0) - (b.id || 0);
+    });
+
+  const paymentMethodShort = (tt: { kenhThanhToan?: string; phuongThuc?: string }) => {
+    if (tt.kenhThanhToan === 'VNPAY') return 'VNPay';
+    if (tt.kenhThanhToan === 'VIETQR') return 'VietQR';
+    return tt.phuongThuc === 'CHUYEN_KHOAN' ? 'Chuyển khoản' : 'Tiền mặt';
+  };
+
+  const paymentHistorySection =
+    confirmedPayments.length > 0
+      ? `
+      <div class="sans" style="margin-bottom:14px;">
+        <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:6px;">
+          LỊCH SỬ THANH TOÁN — TIỀN PHÒNG THÁNG ${escapeHtml(String(invoice.thang).padStart(2, '0'))}/${escapeHtml(invoice.nam)}
+          <span style="font-weight:500;color:#475569;">(Chia làm ${confirmedPayments.length} lần)</span>
+        </div>
+        <table class="a4-table" style="margin-bottom:0;">
+          <thead>
+            <tr>
+              <th style="text-align:center;width:62px;">Lần</th>
+              <th style="text-align:left;">Kỳ thanh toán</th>
+              <th style="text-align:center;width:110px;">Phương thức</th>
+              <th style="text-align:left;width:130px;">Thời gian</th>
+              <th style="text-align:right;width:125px;">Số tiền</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${confirmedPayments
+              .map(
+                (tt, idx) => `
+              <tr>
+                <td style="text-align:center;">Lần ${idx + 1}</td>
+                <td>Tiền phòng Tháng ${escapeHtml(String(invoice.thang).padStart(2, '0'))}/${escapeHtml(invoice.nam)}</td>
+                <td style="text-align:center;">${escapeHtml(paymentMethodShort(tt))}</td>
+                <td>${escapeHtml(tt.ngayThanhToan ? tt.ngayThanhToan.replace('T', ' ').slice(0, 16) : '-')}</td>
+                <td style="text-align:right;font-weight:700;color:#059669;">+${escapeHtml(fmtVnd(tt.soTien))}</td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>`
+      : '';
+
   const rowsHtml = chiTiet
     .map(
       (item, idx) => `
@@ -322,7 +387,7 @@ export function printInvoiceA4(
         </div>
         <div style="text-align:right;">
           <span class="stamp ${isPaid ? 'stamp-paid' : 'stamp-debt'}">
-            ${isPaid ? 'ĐÃ THANH TOÁN ĐỦ' : 'CHỜ THANH TOÁN'}
+            ${isPaid ? 'ĐÃ THANH TOÁN ĐỦ' : overdueDays > 0 ? `QUÁ HẠN ${overdueDays} NGÀY` : 'CHỜ THANH TOÁN'}
           </span>
           <div style="font-size:11.5px;color:#475569;margin-top:4px;">Mã phiếu: <strong>${escapeHtml(
             invoice.maHoaDon
@@ -347,7 +412,7 @@ export function printInvoiceA4(
           <div><strong>Ngày lập phiếu:</strong> ${escapeHtml(formatDateVN(invoice.ngayTao))}</div>
           <div style="color:#b91c1c;"><strong>Hạn thanh toán:</strong> ${escapeHtml(
             formatDateVN(invoice.hanThanhToan)
-          )}</div>
+          )}${overdueDays > 0 ? ` (Quá hạn ${overdueDays} ngày)` : ''}</div>
           <div><strong>Ngày in phiếu:</strong> ${escapeHtml(todayFormatted)}</div>
         </div>
       </div>
@@ -386,6 +451,8 @@ export function printInvoiceA4(
           )}
         </div>
       </div>
+
+      ${paymentHistorySection}
 
       ${qrSection}
 

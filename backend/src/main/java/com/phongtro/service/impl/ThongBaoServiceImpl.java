@@ -178,6 +178,46 @@ public class ThongBaoServiceImpl implements ThongBaoService {
 
     @Override
     @Transactional
+    public void notifyUpcomingPaymentToTenants(HopDong hopDong, String tieuDe, String noiDung) {
+        if (hopDong == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        RecipientResolution recipients = resolveRecipients(hopDong, Collections.emptyList());
+
+        ThongBao thongBao = thongBaoRepository.save(ThongBao.builder()
+                .tieuDe(truncateTitle(tieuDe))
+                .noiDung(noiDung)
+                .loai("NHAC_SAP_DEN_HAN")
+                .nguoiGui(null)
+                .ngayGui(now)
+                .trangThai(true)
+                .build());
+
+        if (!recipients.webUsers().isEmpty()) {
+            List<ThongBaoNguoiNhan> links = new ArrayList<>();
+            for (NguoiDung user : recipients.webUsers().values()) {
+                links.add(ThongBaoNguoiNhan.builder()
+                        .thongBao(thongBao)
+                        .nguoiNhan(user)
+                        .daDoc(false)
+                        .build());
+            }
+            thongBaoNguoiNhanRepository.saveAll(links);
+        }
+
+        if (!recipients.emailAddresses().isEmpty()) {
+            String maPhong = (hopDong.getPhong() != null && hopDong.getPhong().getMaPhong() != null)
+                    ? hopDong.getPhong().getMaPhong()
+                    : "-";
+            String maRef = hopDong.getMaHopDong() != null ? hopDong.getMaHopDong() : "-";
+            String htmlEmail = buildPaymentHtmlEmail(tieuDe, maRef, maPhong, noiDung, now);
+            emailService.sendHtmlEmailAsync(new ArrayList<>(recipients.emailAddresses()), tieuDe, htmlEmail);
+        }
+    }
+
+    @Override
+    @Transactional
     public void notifyPaymentPendingToManagers(
             HoaDon hoaDon,
             ThanhToan thanhToan,

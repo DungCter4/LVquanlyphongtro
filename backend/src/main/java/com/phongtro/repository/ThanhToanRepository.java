@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -28,4 +29,10 @@ public interface ThanhToanRepository extends JpaRepository<ThanhToan, Long> {
     List<ThanhToan> findByTrangThaiOrderByCreatedAtDesc(TrangThaiThanhToan trangThai);
 
     long countByHoaDonIdAndTrangThai(Long hoaDonId, TrangThaiThanhToan trangThai);
+
+    List<ThanhToan> findByHoaDonIdAndTrangThaiAndKenhThanhToan(
+            Long hoaDonId, TrangThaiThanhToan trangThai, String kenhThanhToan);
+
+    List<ThanhToan> findByTrangThaiAndKenhThanhToanAndNgayThanhToanBefore(
+            TrangThaiThanhToan trangThai, String kenhThanhToan, LocalDateTime cutoff);
 }

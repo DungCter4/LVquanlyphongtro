@@ -6,9 +6,11 @@ import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
 import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
+import com.phongtro.entity.ThanhToan;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiPhong;
+import com.phongtro.enums.TrangThaiThanhToan;
 import com.phongtro.repository.*;
 import com.phongtro.service.HoaDonService;
 import com.phongtro.service.SystemAutomationService;
@@ -27,6 +29,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -55,61 +58,30 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime startOfDay = today.atStartOfDay();
 
+        int upcomingRemindersSent = 0;
         int autoInvoicesCreated = 0;
         int overdueInvoicesUpdated = 0;
         int expiringContractsUpdated = 0;
         int expiredContractsUpdated = 0;
         int notificationsSent = 0;
 
-        // 1. Quét hóa đơn tới hạn & quá hạn thanh toán
-        List<HoaDon> candidateInvoices = hoaDonRepository.findByTrangThaiIn(SCAN_INVOICE_STATUSES);
-        for (HoaDon hd : candidateInvoices) {
-            if (hd.getHanThanhToan() == null || hd.getHanThanhToan().isAfter(today)) {
-                continue;
+        // 0. Dọn các phiên VNPay bỏ dở quá 15 phút (CHO_THANH_TOAN -> THAT_BAI)
+        List<ThanhToan> staleVnpay = thanhToanRepository.findByTrangThaiAndKenhThanhToanAndNgayThanhToanBefore(
+                TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY", now.minusMinutes(15));
+        if (staleVnpay != null && !staleVnpay.isEmpty()) {
+            for (ThanhToan tt : staleVnpay) {
+                tt.setTrangThai(TrangThaiThanhToan.THAT_BAI);
+                tt.setGhiChu("Phiên VNPay đã hết hạn (quá 15 phút)");
             }
-            BigDecimal daTra = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
-            if (daTra == null) {
-                daTra = BigDecimal.ZERO;
-            }
-            BigDecimal tongTien = hd.getTongTien() != null ? hd.getTongTien() : BigDecimal.ZERO;
-            BigDecimal conLai = tongTien.subtract(daTra);
-            if (conLai.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-
-            boolean isPastDue = hd.getHanThanhToan().isBefore(today);
-            if (isPastDue && (hd.getTrangThai() == TrangThaiHoaDon.CHUA_THANH_TOAN
-                    || hd.getTrangThai() == TrangThaiHoaDon.THANH_TOAN_MOT_PHAN)) {
-                hd.setTrangThai(TrangThaiHoaDon.QUA_HAN);
-                hoaDonRepository.save(hd);
-                overdueInvoicesUpdated++;
-            }
-
-            String maHoaDon = hd.getMaHoaDon();
-            if (maHoaDon != null && !thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
-                    "HOA_DON_QUA_HAN", maHoaDon, startOfDay)) {
-                String maPhong = hd.getPhong() != null ? hd.getPhong().getMaPhong() : "-";
-                String tieuDe = isPastDue
-                        ? String.format("Hóa đơn quá hạn %s - Phòng %s", maHoaDon, maPhong)
-                        : String.format("Đến hạn thanh toán %s - Phòng %s", maHoaDon, maPhong);
-                String statusPhrase = isPastDue ? "đã quá hạn thanh toán" : "đến hạn thanh toán hôm nay";
-                String noiDung = String.format(
-                        "Hệ thống tự động nhắc nhở hóa đơn kỳ %02d/%d của phòng %s %s (%s).\nSố tiền còn nợ: %,d đ.\nVui lòng thanh toán sớm qua VNPay hoặc VietQR trong mục Hóa đơn của tôi.",
-                        hd.getThang(),
-                        hd.getNam(),
-                        maPhong,
-                        statusPhrase,
-                        hd.getHanThanhToan().format(VN_DATE_FMT),
-                        conLai.longValue()
-                );
-                thongBaoService.notifyPaymentEventToTenants(hd, "HOA_DON_QUA_HAN", tieuDe, noiDung, null);
-                notificationsSent++;
-            }
+            thanhToanRepository.saveAll(staleVnpay);
         }
 
-        // 2. Quét hợp đồng sắp hết hạn (<= 30 ngày) và đã hết hạn
+        // 1. Quét hợp đồng sắp hết hạn (<= 30 ngày) và đã hết hạn
         LocalDate expiringThreshold = today.plusDays(30);
         List<HopDong> allContracts = hopDongRepository.findAll();
+        if (allContracts == null) {
+            allContracts = Collections.emptyList();
+        }
         for (HopDong hd : allContracts) {
             TrangThaiHopDong st = hd.getTrangThai();
             if (st == TrangThaiHopDong.DA_THANH_LY || st == TrangThaiHopDong.DA_HUY) {
@@ -184,9 +156,63 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             }
         }
 
-        // 3. Tự động lập hóa đơn tháng hiện tại cho các hợp đồng đã tới ngày đóng tiền hàng tháng
         int curMonth = today.getMonthValue();
         int curYear = today.getYear();
+
+        // 2. Nhắc trước ngày đóng tiền 1–5 ngày (gửi 1 lần duy nhất cho mỗi kỳ tháng)
+        for (HopDong hd : allContracts) {
+            TrangThaiHopDong st = hd.getTrangThai();
+            if (st != TrangThaiHopDong.DANG_HIEU_LUC && st != TrangThaiHopDong.SAP_HET_HAN) {
+                continue;
+            }
+            if (hd.getPhong() == null || hd.getNgayBatDau() == null) {
+                continue;
+            }
+            int payDay = hd.getNgayThanhToanHangThang() != null
+                    ? Math.min(28, Math.max(1, hd.getNgayThanhToanHangThang()))
+                    : 5;
+            LocalDate thisMonthPayDate = LocalDate.of(curYear, curMonth, payDay);
+            LocalDate nextPayDate = today.isBefore(thisMonthPayDate) ? thisMonthPayDate : thisMonthPayDate.plusMonths(1);
+
+            if (nextPayDate.isBefore(hd.getNgayBatDau())) {
+                continue;
+            }
+            if (hd.getNgayKetThuc() != null && nextPayDate.isAfter(hd.getNgayKetThuc())) {
+                continue;
+            }
+            long daysUntil = ChronoUnit.DAYS.between(today, nextPayDate);
+            if (daysUntil < 1 || daysUntil > 5) {
+                continue;
+            }
+
+            int targetMonth = nextPayDate.getMonthValue();
+            int targetYear = nextPayDate.getYear();
+            List<HoaDon> roomInvoices = hoaDonRepository.findByPhongId(hd.getPhong().getId());
+            boolean alreadyPaidPeriod = roomInvoices != null && roomInvoices.stream()
+                    .anyMatch(inv -> inv.getThang() != null && inv.getThang() == targetMonth
+                            && inv.getNam() != null && inv.getNam() == targetYear
+                            && inv.getTrangThai() == TrangThaiHoaDon.DA_THANH_TOAN);
+            if (alreadyPaidPeriod) {
+                continue;
+            }
+
+            String maPhong = hd.getPhong().getMaPhong() != null ? hd.getPhong().getMaPhong() : "-";
+            String periodTag = String.format("T%02d/%d - Phòng %s", targetMonth, targetYear, maPhong);
+            if (!thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                    "NHAC_SAP_DEN_HAN", periodTag, today.minusDays(7).atStartOfDay())) {
+                String tieuDe = String.format("Sắp tới ngày đóng tiền %s (Hạn %s)",
+                        periodTag, nextPayDate.format(VN_DATE_FMT));
+                String noiDung = String.format(
+                        "Còn %d ngày nữa là tới ngày thanh toán hóa đơn tiền phòng tháng %02d/%d của phòng %s (ngày %s).\nHệ thống sẽ tự động lập hóa đơn thu tiền vào đúng ngày đóng tiền.\nQuý khách vui lòng chuẩn bị thanh toán đúng hạn qua VNPay hoặc VietQR.",
+                        daysUntil, targetMonth, targetYear, maPhong, nextPayDate.format(VN_DATE_FMT)
+                );
+                thongBaoService.notifyUpcomingPaymentToTenants(hd, tieuDe, noiDung);
+                upcomingRemindersSent++;
+                notificationsSent++;
+            }
+        }
+
+        // 3. Tự động lập hóa đơn tháng hiện tại đúng ngày đóng tiền (chạy TRƯỚC bước quét quá hạn để chạy bù nếu bật máy trễ)
         for (HopDong hd : allContracts) {
             TrangThaiHopDong st = hd.getTrangThai();
             if (st != TrangThaiHopDong.DANG_HIEU_LUC && st != TrangThaiHopDong.SAP_HET_HAN) {
@@ -209,10 +235,13 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             }
 
             try {
-                LocalDate dueDate = LocalDate.of(curYear, curMonth, payDay);
-                if (dueDate.isBefore(today)) {
-                    dueDate = today.plusDays(5);
-                }
+                LocalDate scheduledDue = LocalDate.of(curYear, curMonth, payDay);
+                LocalDate dueDate = (hd.getNgayBatDau().getYear() == curYear
+                        && hd.getNgayBatDau().getMonthValue() == curMonth
+                        && hd.getNgayBatDau().isAfter(scheduledDue))
+                        ? hd.getNgayBatDau()
+                        : scheduledDue;
+
                 HoaDonRequest autoReq = HoaDonRequest.builder()
                         .phongId(hd.getPhong().getId())
                         .thang(curMonth)
@@ -257,7 +286,101 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             }
         }
 
-        // 4. Quét phát hiện tháng bị SÓT chưa lập hóa đơn & tổng hợp hóa đơn CHƯA ĐÓNG TIỀN -> Báo ngay về Chuông Quản lý
+        // 4. Quét hóa đơn đến hạn & quá hạn thanh toán (1 lần khi vừa quá hạn; 5 ngày nếu chưa đóng gì; 15 ngày nếu đóng 1 phần)
+        List<HoaDon> candidateInvoices = hoaDonRepository.findByTrangThaiIn(SCAN_INVOICE_STATUSES);
+        if (candidateInvoices != null) {
+            for (HoaDon hd : candidateInvoices) {
+                if (hd.getHanThanhToan() == null || hd.getHanThanhToan().isAfter(today)) {
+                    continue;
+                }
+                BigDecimal daTra = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
+                if (daTra == null) {
+                    daTra = BigDecimal.ZERO;
+                }
+                BigDecimal tongTien = hd.getTongTien() != null ? hd.getTongTien() : BigDecimal.ZERO;
+                BigDecimal conLai = tongTien.subtract(daTra);
+                if (conLai.compareTo(BigDecimal.ZERO) <= 0) {
+                    continue;
+                }
+
+                String maHoaDon = hd.getMaHoaDon();
+                String maPhong = hd.getPhong() != null ? hd.getPhong().getMaPhong() : "-";
+
+                if (hd.getHanThanhToan().isEqual(today)) {
+                    if (maHoaDon != null
+                            && !thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                                    "HOA_DON_MOI", maHoaDon, startOfDay)
+                            && !thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                                    "HOA_DON_DEN_HAN", maHoaDon, startOfDay)) {
+                        String tieuDe = String.format("Đến hạn thanh toán %s - Phòng %s", maHoaDon, maPhong);
+                        String noiDung = String.format(
+                                "Hôm nay (%s) là hạn thanh toán hóa đơn kỳ %02d/%d của phòng %s.\nSố tiền còn phải đóng: %,d đ.\nVui lòng thanh toán qua VNPay hoặc VietQR trong mục Hóa đơn của tôi.",
+                                hd.getHanThanhToan().format(VN_DATE_FMT),
+                                hd.getThang(),
+                                hd.getNam(),
+                                maPhong,
+                                conLai.longValue()
+                        );
+                        thongBaoService.notifyPaymentEventToTenants(hd, "HOA_DON_DEN_HAN", tieuDe, noiDung, null);
+                        notificationsSent++;
+                    }
+                    continue;
+                }
+
+                // Đã quá hạn (hanThanhToan < today)
+                if (hd.getTrangThai() == TrangThaiHoaDon.CHUA_THANH_TOAN
+                        || hd.getTrangThai() == TrangThaiHoaDon.THANH_TOAN_MOT_PHAN) {
+                    hd.setTrangThai(TrangThaiHoaDon.QUA_HAN);
+                    hoaDonRepository.save(hd);
+                    overdueInvoicesUpdated++;
+                }
+
+                if (maHoaDon == null) {
+                    continue;
+                }
+
+                long overdueDays = ChronoUnit.DAYS.between(hd.getHanThanhToan(), today);
+                boolean hasPartialPayment = daTra.compareTo(BigDecimal.ZERO) > 0;
+                boolean everNotified = thongBaoRepository.existsByLoaiAndTieuDeContaining("HOA_DON_QUA_HAN", maHoaDon);
+
+                boolean shouldNotify = false;
+                if (!everNotified) {
+                    shouldNotify = true;
+                } else if (!hasPartialPayment) {
+                    shouldNotify = !thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                            "HOA_DON_QUA_HAN", maHoaDon, today.minusDays(4).atStartOfDay());
+                } else {
+                    boolean noRecentReminder = !thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                            "HOA_DON_QUA_HAN", maHoaDon, today.minusDays(14).atStartOfDay());
+                    if (noRecentReminder) {
+                        LocalDateTime lastPaymentAt = findLatestConfirmedPaymentDate(hd.getId());
+                        shouldNotify = lastPaymentAt == null || !lastPaymentAt.toLocalDate().isAfter(today.minusDays(15));
+                    }
+                }
+
+                if (shouldNotify) {
+                    Locale vnLocale = Locale.forLanguageTag("vi-VN");
+                    String tieuDe = String.format("Quá hạn %d ngày - Hóa đơn %s (Phòng %s)",
+                            overdueDays, maHoaDon, maPhong);
+                    String paymentSummary = hasPartialPayment
+                            ? String.format(vnLocale, "\nĐã thanh toán: %,d đ • Còn thiếu: %,d đ.", daTra.longValue(), conLai.longValue())
+                            : String.format(vnLocale, "\nSố tiền còn nợ: %,d đ.", conLai.longValue());
+                    String noiDung = String.format(
+                            "Hóa đơn kỳ %02d/%d của phòng %s đã quá hạn %d ngày (hạn đóng tiền: %s).%s\nVui lòng thanh toán sớm qua VNPay hoặc VietQR trong mục Hóa đơn của tôi.",
+                            hd.getThang(),
+                            hd.getNam(),
+                            maPhong,
+                            overdueDays,
+                            hd.getHanThanhToan().format(VN_DATE_FMT),
+                            paymentSummary
+                    );
+                    thongBaoService.notifyPaymentEventToTenants(hd, "HOA_DON_QUA_HAN", tieuDe, noiDung, null);
+                    notificationsSent++;
+                }
+            }
+        }
+
+        // 5. Quét phát hiện tháng bị SÓT chưa lập hóa đơn & tổng hợp hóa đơn CHƯA ĐÓNG TIỀN -> Báo ngay về Chuông Quản lý
         List<String> missingPeriodAlerts = new ArrayList<>();
         YearMonth currentYm = YearMonth.of(curYear, curMonth);
         YearMonth lookbackFloor = currentYm.minusMonths(5); // Kiểm tra tối đa 6 tháng gần nhất
@@ -313,9 +436,15 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
                 BigDecimal remain = total.subtract(paid);
                 if (remain.compareTo(BigDecimal.ZERO) > 0) {
                     String maPhong = inv.getPhong() != null ? inv.getPhong().getMaPhong() : "-";
-                    String stLabel = inv.getTrangThai() == TrangThaiHoaDon.QUA_HAN
-                            ? "Quá hạn"
-                            : (inv.getTrangThai() == TrangThaiHoaDon.THANH_TOAN_MOT_PHAN ? "Đóng 1 phần" : "Chưa đóng");
+                    String stLabel;
+                    if (inv.getHanThanhToan() != null && inv.getHanThanhToan().isBefore(today)) {
+                        long overdueDays = ChronoUnit.DAYS.between(inv.getHanThanhToan(), today);
+                        stLabel = "Quá hạn " + overdueDays + " ngày";
+                    } else if (inv.getTrangThai() == TrangThaiHoaDon.THANH_TOAN_MOT_PHAN) {
+                        stLabel = "Đóng 1 phần";
+                    } else {
+                        stLabel = "Chưa đóng";
+                    }
                     unpaidInvoiceAlerts.add(String.format("Phòng %s (T%02d/%d - %s): còn nợ %,d đ",
                             maPhong, inv.getThang(), inv.getNam(), stLabel, remain.longValue()));
                 }
@@ -346,11 +475,12 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             }
         }
 
-        if (autoInvoicesCreated + overdueInvoicesUpdated + expiringContractsUpdated + expiredContractsUpdated > 0) {
+        if (upcomingRemindersSent + autoInvoicesCreated + overdueInvoicesUpdated + expiringContractsUpdated + expiredContractsUpdated > 0) {
             String summaryTitle = String.format("Tổng hợp quét tự động ngày %s", today.format(VN_DATE_FMT));
             String summaryBody = String.format(
-                    "Kết quả rà soát hệ thống lúc %s:\n• Hóa đơn tự động lập mới: %d\n• Hóa đơn chuyển Quá hạn: %d\n• Hợp đồng chuyển Sắp hết hạn: %d\n• Hợp đồng chuyển Đã hết hạn: %d\n• Thông báo nhắc nhở đã phát hành: %d",
+                    "Kết quả rà soát hệ thống lúc %s:\n• Nhắc trước hạn (≤ 5 ngày): %d\n• Hóa đơn tự động lập mới: %d\n• Hóa đơn chuyển Quá hạn: %d\n• Hợp đồng chuyển Sắp hết hạn: %d\n• Hợp đồng chuyển Đã hết hạn: %d\n• Thông báo nhắc nhở đã phát hành: %d",
                     now.format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")),
+                    upcomingRemindersSent,
                     autoInvoicesCreated,
                     overdueInvoicesUpdated,
                     expiringContractsUpdated,
@@ -361,10 +491,11 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
         }
 
         String msg = String.format(
-                "Đã quét xong: tự động lập %d hóa đơn mới, %d hóa đơn quá hạn, %d hợp đồng sắp hết hạn, %d hợp đồng hết hạn, phát hành %d thông báo.",
-                autoInvoicesCreated, overdueInvoicesUpdated, expiringContractsUpdated, expiredContractsUpdated, notificationsSent);
+                "Đã quét xong: nhắc trước hạn %d kỳ, tự động lập %d hóa đơn mới, %d hóa đơn quá hạn, %d hợp đồng sắp hết hạn, %d hợp đồng hết hạn, phát hành %d thông báo.",
+                upcomingRemindersSent, autoInvoicesCreated, overdueInvoicesUpdated, expiringContractsUpdated, expiredContractsUpdated, notificationsSent);
 
         return AutomationRunResult.builder()
+                .upcomingRemindersSent(upcomingRemindersSent)
                 .autoInvoicesCreated(autoInvoicesCreated)
                 .overdueInvoicesUpdated(overdueInvoicesUpdated)
                 .expiringContractsUpdated(expiringContractsUpdated)
@@ -373,5 +504,23 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
                 .ranAt(now)
                 .message(msg)
                 .build();
+    }
+
+    private LocalDateTime findLatestConfirmedPaymentDate(Long hoaDonId) {
+        if (hoaDonId == null) {
+            return null;
+        }
+        List<ThanhToan> payments = thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(hoaDonId);
+        if (payments == null || payments.isEmpty()) {
+            return null;
+        }
+        for (ThanhToan tt : payments) {
+            if (tt.getTrangThai() == null || tt.getTrangThai() == TrangThaiThanhToan.THANH_CONG) {
+                if (tt.getNgayThanhToan() != null) {
+                    return tt.getNgayThanhToan();
+                }
+            }
+        }
+        return null;
     }
 }

@@ -36,6 +36,7 @@ public class HoaDonResponse {
     private BigDecimal conLai;
     private TrangThaiHoaDon trangThai;
     private LocalDate hanThanhToan;
+    private long soNgayQuaHan;
     private LocalDateTime ngayTao;
     private String ghiChu;
     private long soPhieuChoDuyet;

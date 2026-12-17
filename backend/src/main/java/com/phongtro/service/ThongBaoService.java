@@ -39,6 +39,12 @@ public interface ThongBaoService {
             NguoiDung actor
     );
 
+    void notifyUpcomingPaymentToTenants(
+            HopDong hopDong,
+            String tieuDe,
+            String noiDung
+    );
+
     void notifyPaymentPendingToManagers(
             HoaDon hoaDon,
             ThanhToan thanhToan,

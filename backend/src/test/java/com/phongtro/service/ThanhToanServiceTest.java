@@ -296,4 +296,34 @@ class ThanhToanServiceTest {
         assertTrue(res.getPaymentUrl().contains("vnp_IpAddr=127.0.0.1"));
         assertTrue(res.getPaymentUrl().contains("vnp_SecureHash="));
     }
+
+    @Test
+    @DisplayName("Mở lượt thanh toán VNPay mới tự đóng các phiên CHO_THANH_TOAN cũ của cùng hóa đơn sang THAT_BAI")
+    void createVnpayPayment_ClosesOlderPendingVnpayTransactions() {
+        ThanhToan oldPending = ThanhToan.builder()
+                .id(799L).hoaDon(hoaDon).soTien(BigDecimal.valueOf(2000000))
+                .kenhThanhToan("VNPAY").trangThai(TrangThaiThanhToan.CHO_THANH_TOAN)
+                .build();
+
+        when(nguoiDungRepository.findByEmail("thuea@gmail.com")).thenReturn(Optional.of(tenantUser));
+        when(hoaDonRepository.findById(50L)).thenReturn(Optional.of(hoaDon));
+        when(thanhToanRepository.sumSoTienByHoaDonId(50L)).thenReturn(BigDecimal.ZERO);
+        when(nguoiThueRepository.findByNguoiDungId(4L)).thenReturn(Optional.of(tenantProfile));
+        when(thanhToanRepository.findByHoaDonIdAndTrangThaiAndKenhThanhToan(
+                50L, TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY"))
+                .thenReturn(java.util.List.of(oldPending));
+        when(thanhToanRepository.save(any(ThanhToan.class))).thenAnswer(inv -> {
+            ThanhToan tt = inv.getArgument(0);
+            tt.setId(802L);
+            return tt;
+        });
+
+        VnpayCreateRequest req = VnpayCreateRequest.builder()
+                .hoaDonId(50L).soTien(BigDecimal.valueOf(2000000)).build();
+        VnpayCreateResponse res = thanhToanService.createVnpayPayment(req, "thuea@gmail.com", "127.0.0.1");
+
+        assertNotNull(res);
+        assertEquals(TrangThaiThanhToan.THAT_BAI, oldPending.getTrangThai());
+        verify(thanhToanRepository).saveAll(java.util.List.of(oldPending));
+    }
 }

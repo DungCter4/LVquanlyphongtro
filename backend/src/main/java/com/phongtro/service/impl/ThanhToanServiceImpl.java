@@ -105,6 +105,8 @@ public class ThanhToanServiceImpl implements ThanhToanService {
 
         validatePayableInvoiceAndOwnership(hoaDon, caller, request.getSoTien(), BigDecimal.valueOf(10000));
 
+        expirePendingVnpayForInvoice(hoaDon.getId(), null);
+
         String maGiaoDich = String.format("VNP%d_%d", hoaDon.getId(), System.currentTimeMillis());
         LocalDateTime now = LocalDateTime.now(VN_ZONE);
 
@@ -116,7 +118,7 @@ public class ThanhToanServiceImpl implements ThanhToanService {
                 .nganHang("VNPay Sandbox")
                 .maGiaoDich(maGiaoDich)
                 .nguoiXacNhan(caller != null ? caller.getHoTen() : "Khách thuê")
-                .ghiChu("Khởi tạo giao dịch qua cổng VNPay Sandbox")
+                .ghiChu("Chờ xác nhận VNPay")
                 .trangThai(TrangThaiThanhToan.CHO_THANH_TOAN)
                 .kenhThanhToan("VNPAY")
                 .build();
@@ -242,6 +244,7 @@ public class ThanhToanServiceImpl implements ThanhToanService {
             thanhToanRepository.save(payment);
 
             if (hoaDon != null) {
+                expirePendingVnpayForInvoice(hoaDon.getId(), payment.getId());
                 refreshInvoiceStatusAfterPayment(hoaDon);
                 String body = String.format(
                         "Hóa đơn %s (Phòng %s) vừa được thanh toán tự động qua cổng VNPay.\nSố tiền đã thanh toán: %,d đ\nNgân hàng: %s\nMã giao dịch: %s\nCảm ơn bạn đã thanh toán đúng hạn!",
@@ -416,6 +419,9 @@ public class ThanhToanServiceImpl implements ThanhToanService {
         thanhToanRepository.save(payment);
 
         refreshInvoiceStatusAfterPayment(hoaDon);
+        if (hoaDon.getTrangThai() == TrangThaiHoaDon.DA_THANH_TOAN) {
+            expirePendingVnpayForInvoice(hoaDon.getId(), null);
+        }
 
         String maPhong = hoaDon.getPhong() != null ? hoaDon.getPhong().getMaPhong() : "-";
         String body = String.format(
@@ -542,6 +548,29 @@ public class ThanhToanServiceImpl implements ThanhToanService {
             return null;
         }
         return nguoiDungRepository.findByEmail(email).orElse(null);
+    }
+
+    private void expirePendingVnpayForInvoice(Long hoaDonId, Long excludeId) {
+        if (hoaDonId == null) {
+            return;
+        }
+        List<ThanhToan> staleList = thanhToanRepository.findByHoaDonIdAndTrangThaiAndKenhThanhToan(
+                hoaDonId, TrangThaiThanhToan.CHO_THANH_TOAN, "VNPAY");
+        if (staleList == null || staleList.isEmpty()) {
+            return;
+        }
+        List<ThanhToan> toClose = new ArrayList<>();
+        for (ThanhToan stale : staleList) {
+            if (excludeId != null && excludeId.equals(stale.getId())) {
+                continue;
+            }
+            stale.setTrangThai(TrangThaiThanhToan.THAT_BAI);
+            stale.setGhiChu("Phiên VNPay đã hết hạn hoặc bị thay thế");
+            toClose.add(stale);
+        }
+        if (!toClose.isEmpty()) {
+            thanhToanRepository.saveAll(toClose);
+        }
     }
 
     private BigDecimal safeSumPaid(Long hoaDonId) {

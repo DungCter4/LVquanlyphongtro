@@ -687,6 +687,7 @@ export interface HoaDonItem {
   conLai: number;
   trangThai: TrangThaiHoaDon;
   hanThanhToan: string;
+  soNgayQuaHan?: number;
   ngayTao: string;
   soPhieuChoDuyet?: number;
   chiTiet: ChiTietKhoanThu[];
