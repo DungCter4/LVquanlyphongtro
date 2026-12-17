@@ -186,11 +186,50 @@ const axiosClient = axios.create({
   },
 });
 
-// Tự động đính kèm Access Token (JWT) vào mọi request
+function isAuthSkipEndpoint(url: string): boolean {
+  return (
+    url.includes('/auth/login') ||
+    url.includes('/auth/register') ||
+    url.includes('/auth/refresh') ||
+    url.includes('/auth/logout') ||
+    url.includes('/auth/forgot-password') ||
+    url.includes('/auth/reset-password')
+  );
+}
+
+function isAccessTokenExpiringSoon(token: string, skewMs = 30_000): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now() + skewMs;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// Tự động làm mới Access Token sắp hết hạn và đính kèm JWT vào mọi request
 axiosClient.interceptors.request.use(
-  (config) => {
-    const token = getStoredAccessToken();
+  async (config) => {
+    const url = config.url || '';
+    let token = getStoredAccessToken();
+
+    if (
+      !isAuthSkipEndpoint(url) &&
+      getStoredRefreshToken() &&
+      (!token || isAccessTokenExpiringSoon(token, 30_000))
+    ) {
+      const refreshed = await refreshAccessTokenSingleFlight();
+      token = refreshed?.token || getStoredAccessToken();
+    }
+
     if (token) {
+      config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -208,18 +247,11 @@ axiosClient.interceptors.response.use(
     const status = error.response?.status;
     const url = originalConfig?.url || '';
 
-    const isAuthSkipEndpoint =
-      url.includes('/auth/login') ||
-      url.includes('/auth/refresh') ||
-      url.includes('/auth/logout') ||
-      url.includes('/auth/forgot-password') ||
-      url.includes('/auth/reset-password');
-
     if (
       status === 401 &&
       originalConfig &&
       !originalConfig._retry &&
-      !isAuthSkipEndpoint &&
+      !isAuthSkipEndpoint(url) &&
       getStoredRefreshToken()
     ) {
       originalConfig._retry = true;

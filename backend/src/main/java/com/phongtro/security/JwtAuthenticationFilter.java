@@ -33,6 +33,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String REVOKED_SESSION_JSON =
             "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Phiên đăng nhập đã hết hạn hoặc đã bị thu hồi. Vui lòng đăng nhập lại!\"}";
 
+    private static final String EXPIRED_OR_INVALID_TOKEN_JSON =
+            "{\"status\":401,\"error\":\"Unauthorized\",\"message\":\"Access Token đã hết hạn hoặc không hợp lệ.\"}";
+
     private final JwtUtil jwtUtil;
     private final NguoiDungRepository nguoiDungRepository;
 
@@ -108,6 +111,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             new UsernamePasswordAuthenticationToken(principalEmail, null, List.of(authority));
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
+                }
+            } else {
+                SecurityContextHolder.clearContext();
+                if (!isPublicRequest(request)) {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write(EXPIRED_OR_INVALID_TOKEN_JSON);
+                    return;
                 }
             }
         }

@@ -200,4 +200,55 @@ class JwtAuthenticationFilterTest {
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         assertTrue(response.getContentAsString().contains("thu hồi"));
     }
+
+    @Test
+    @DisplayName("Access Token hết hạn trả về 401 (không rơi xuống 403 Access Denied) trên endpoint bảo vệ")
+    void doFilterInternal_rejectsExpiredTokenWith401OnProtectedEndpoint() throws Exception {
+        JwtUtil expiredJwtUtil = new JwtUtil(TEST_SECRET, -1000L);
+        NguoiDung user = NguoiDung.builder()
+                .id(1L)
+                .hoTen("Admin")
+                .email("admin@phongtro.com")
+                .vaiTro(VaiTro.ADMIN)
+                .trangThai(true)
+                .build();
+        String expiredToken = expiredJwtUtil.generateToken(user);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/nguoi-dung");
+        request.addHeader("Authorization", "Bearer " + expiredToken);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(401, response.getStatus());
+        assertNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertTrue(response.getContentAsString().contains("hết hạn"));
+    }
+
+    @Test
+    @DisplayName("Endpoint công khai vẫn đi qua được ngay cả khi trình duyệt gửi kèm Access Token hết hạn")
+    void doFilterInternal_allowsPublicEndpointEvenWithExpiredToken() throws Exception {
+        JwtUtil expiredJwtUtil = new JwtUtil(TEST_SECRET, -1000L);
+        NguoiDung user = NguoiDung.builder()
+                .id(1L)
+                .hoTen("Admin")
+                .email("admin@phongtro.com")
+                .vaiTro(VaiTro.ADMIN)
+                .trangThai(true)
+                .build();
+        String expiredToken = expiredJwtUtil.generateToken(user);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/public/phong");
+        request.addHeader("Authorization", "Bearer " + expiredToken);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(200, response.getStatus());
+        assertNotNull(chain.getRequest());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
 }
