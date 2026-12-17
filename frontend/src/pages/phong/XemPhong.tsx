@@ -40,10 +40,12 @@ import { extractApiErrorMessage } from '../../api/axiosClient';
 import { TrangThaiPhong } from '../../types';
 import { getTodayVNISO } from '../../utils/formatDate';
 import { useAuth } from '../../contexts/AuthContext';
+import { useData } from '../../contexts/DataContext';
 import { PhongDetailModal } from '../../components/PhongDetailModal';
 
 export const XemPhong: React.FC = () => {
   const { isAuthenticated, user } = useAuth();
+  const { realtimeVersion, lastRealtimeEvent } = useData();
   const navigate = useNavigate();
 
   const [rooms, setRooms] = useState<PhongItem[]>([]);
@@ -119,9 +121,11 @@ export const XemPhong: React.FC = () => {
     }
   };
 
-  const loadRooms = async () => {
-    setLoading(true);
-    setError(null);
+  const loadRooms = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const [roomData, khuData] = await Promise.all([
         publicApi.getRooms(),
@@ -136,15 +140,27 @@ export const XemPhong: React.FC = () => {
       setRooms(sorted);
       setKhuList(khuData);
     } catch (err) {
-      setError(extractApiErrorMessage(err, 'Không thể tải danh sách phòng. Vui lòng kiểm tra máy chủ Backend.'));
+      if (!silent) {
+        setError(extractApiErrorMessage(err, 'Không thể tải danh sách phòng. Vui lòng kiểm tra máy chủ Backend.'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     loadRooms();
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || realtimeVersion === 0) return;
+    const domain = lastRealtimeEvent?.domain;
+    if (!domain || ['PHONG', 'KHU_NHA', 'DANG_KY_THUE', 'HOP_DONG'].includes(domain)) {
+      void loadRooms(true);
+    }
+  }, [isAuthenticated, realtimeVersion, lastRealtimeEvent]);
 
   const vacantCount = rooms.filter((r) => r.trangThai === TrangThaiPhong.TRONG).length;
 
@@ -289,7 +305,7 @@ export const XemPhong: React.FC = () => {
           description={error}
           style={{ marginBottom: 20, borderRadius: 12 }}
           action={
-            <Button size="small" onClick={loadRooms}>
+            <Button size="small" onClick={() => void loadRooms(false)}>
               Thử lại
             </Button>
           }

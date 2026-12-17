@@ -12,6 +12,7 @@ import {
   Modal,
   Steps,
   Space,
+  Checkbox,
   message,
 } from 'antd';
 import {
@@ -97,11 +98,11 @@ export const Login: React.FC = () => {
     }
   };
 
-  const onFinish = async (values: { email: string; matKhau: string }) => {
+  const onFinish = async (values: { email: string; matKhau: string; ghiNho?: boolean }) => {
     try {
       setLoading(true);
       setErrorMessage('');
-      const res = await login(values.email, values.matKhau);
+      const res = await login(values.email, values.matKhau, Boolean(values.ghiNho));
       if (res.success) {
         navigate('/');
       } else {
@@ -247,7 +248,7 @@ export const Login: React.FC = () => {
               form={loginForm}
               layout="vertical"
               onFinish={onFinish}
-              initialValues={{ email: 'quanly@phongtro.com', matKhau: '123456' }}
+              initialValues={{ email: 'quanly@phongtro.com', matKhau: '123456', ghiNho: false }}
             >
               <Form.Item
                 label="Email / Tên đăng nhập"
@@ -266,7 +267,19 @@ export const Login: React.FC = () => {
                 <Input.Password size="large" prefix={<LockOutlined />} placeholder="Nhập mật khẩu" />
               </Form.Item>
 
-              <div style={{ textAlign: 'right', marginBottom: 14 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 14,
+                }}
+              >
+                <Form.Item name="ghiNho" valuePropName="checked" noStyle>
+                  <Checkbox>Ghi nhớ đăng nhập (7 ngày)</Checkbox>
+                </Form.Item>
                 <Button type="link" size="small" onClick={openForgotModal} style={{ padding: 0, fontWeight: 600 }}>
                   Quên mật khẩu? (Nhận mã OTP qua Gmail)
                 </Button>

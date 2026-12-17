@@ -148,6 +148,7 @@ export const DanhSachHoaDon: React.FC = () => {
     capNhatDienNuocHoaDon,
     payHoaDon,
     refreshAllData,
+    realtimeVersion,
   } = useData();
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchText, setSearchText] = useState('');
@@ -215,7 +216,7 @@ export const DanhSachHoaDon: React.FC = () => {
 
   useEffect(() => {
     loadPaymentMetadata();
-  }, [loadPaymentMetadata, hoaDonList]);
+  }, [loadPaymentMetadata, hoaDonList, realtimeVersion]);
 
   // Modal State: Lập hóa đơn tự động
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);

@@ -12,6 +12,11 @@ import lombok.NoArgsConstructor;
 @Builder
 public class LoginResponse {
     private String token;
+    private String refreshToken;
+    private String sessionId;
+    private Long expiresInSeconds;
+    private Long refreshExpiresInSeconds;
+    private Boolean ghiNho;
     @Builder.Default
     private String tokenType = "Bearer";
     private Long id;

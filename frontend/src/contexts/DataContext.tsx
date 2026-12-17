@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { notification } from 'antd';
+import {
+  createRealtimeClient,
+  RealtimeConnectionStatus,
+  RealtimeEventPayload,
+} from '../api/realtimeClient';
 import {
   PhongItem,
   HopDongItem,
@@ -27,7 +33,11 @@ import {
   DashboardThongKe,
   ThanhLyResponse,
 } from '../api/services';
-import { extractApiErrorMessage } from '../api/axiosClient';
+import {
+  extractApiErrorMessage,
+  getStoredRefreshToken,
+  refreshAccessTokenSingleFlight,
+} from '../api/axiosClient';
 import { getTodayVNISO } from '../utils/formatDate';
 import { useAuth } from './AuthContext';
 import axios from 'axios';
@@ -53,7 +63,10 @@ interface DataContextType {
   dashboardStats: DashboardThongKe | null;
   loading: boolean;
   backendError: string | null;
-  refreshAllData: () => Promise<void>;
+  realtimeStatus: RealtimeConnectionStatus;
+  realtimeVersion: number;
+  lastRealtimeEvent: RealtimeEventPayload | null;
+  refreshAllData: (options?: { silent?: boolean }) => Promise<void>;
   markThongBaoRead: (id: number) => Promise<void>;
   markAllThongBaoRead: () => Promise<void>;
 
@@ -166,14 +179,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [dashboardStats, setDashboardStats] = useState<DashboardThongKe | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [backendError, setBackendError] = useState<string | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>('disconnected');
+  const [realtimeVersion, setRealtimeVersion] = useState<number>(0);
+  const [lastRealtimeEvent, setLastRealtimeEvent] = useState<RealtimeEventPayload | null>(null);
 
-  const refreshAllData = useCallback(async () => {
+  const refreshInFlightRef = useRef<boolean>(false);
+  const pendingSilentRefreshRef = useRef<boolean>(false);
+  const lastManualRefreshAtRef = useRef<number>(0);
+  const debounceTimerRef = useRef<number | null>(null);
+  const seenEventIdsRef = useRef<string[]>([]);
+
+  const refreshAllData = useCallback(async (options?: { silent?: boolean }) => {
     if (!isAuthenticated || !token) {
       return;
     }
 
-    setLoading(true);
-    setBackendError(null);
+    const silent = Boolean(options?.silent);
+    if (!silent) {
+      lastManualRefreshAtRef.current = Date.now();
+    }
+
+    if (refreshInFlightRef.current) {
+      pendingSilentRefreshRef.current = true;
+      return;
+    }
+
+    refreshInFlightRef.current = true;
+    if (!silent) {
+      setLoading(true);
+      setBackendError(null);
+    }
 
     try {
       const isTenant = role === VaiTro.NGUOI_THUE;
@@ -262,16 +297,35 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (nguoiThueRes.status === 'fulfilled') setNguoiThueList(nguoiThueRes.value);
       if (thongBaoRes.status === 'fulfilled') setThongBaoList(thongBaoRes.value);
     } catch (err) {
-      setBackendError(extractApiErrorMessage(err));
+      if (!silent) {
+        setBackendError(extractApiErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      refreshInFlightRef.current = false;
+      if (!silent) {
+        setLoading(false);
+      }
+      if (pendingSilentRefreshRef.current) {
+        pendingSilentRefreshRef.current = false;
+        void refreshAllData({ silent: true });
+      }
     }
   }, [isAuthenticated, token, role, logout]);
+
+  const scheduleSilentRefresh = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void refreshAllData({ silent: true });
+    }, 350);
+  }, [refreshAllData]);
 
   // Tự động tải dữ liệu thật từ Backend mỗi khi đăng nhập hoặc đổi vai trò
   useEffect(() => {
     if (isAuthenticated && token) {
-      refreshAllData();
+      void refreshAllData();
     } else {
       setPhongList([]);
       setHopDongList([]);
@@ -284,8 +338,109 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setThongBaoList([]);
       setDashboardStats(null);
       setBackendError(null);
+      setLastRealtimeEvent(null);
+      setRealtimeStatus('disconnected');
     }
   }, [isAuthenticated, token, role, refreshAllData]);
+
+  // Kết nối luồng Realtime SSE theo JWT phiên đăng nhập
+  useEffect(() => {
+    if (!isAuthenticated || !token) {
+      setRealtimeStatus('disconnected');
+      return;
+    }
+
+    seenEventIdsRef.current = [];
+    const client = createRealtimeClient({
+      token,
+      onStatusChange: (status) => {
+        setRealtimeStatus(status);
+      },
+      onAuthError: () => {
+        if (getStoredRefreshToken()) {
+          void refreshAccessTokenSingleFlight().then((res) => {
+            if (!res) {
+              logout();
+            }
+          });
+        } else {
+          logout();
+        }
+      },
+      onReconnectSuccess: () => {
+        scheduleSilentRefresh();
+      },
+      onEvent: (event) => {
+        if (event.eventId) {
+          if (seenEventIdsRef.current.includes(event.eventId)) {
+            return;
+          }
+          seenEventIdsRef.current.push(event.eventId);
+          if (seenEventIdsRef.current.length > 100) {
+            seenEventIdsRef.current.shift();
+          }
+        }
+
+        if (event.type === 'FORCE_LOGOUT') {
+          notification.error({
+            message: 'Phiên đăng nhập đã kết thúc',
+            description:
+              event.message || 'Tài khoản của bạn đã bị khóa hoặc thu hồi quyền truy cập!',
+            placement: 'topRight',
+            duration: 6,
+          });
+          logout();
+          return;
+        }
+
+        if (event.type === 'NOTIFICATION') {
+          const notifType = event.notificationType || '';
+          const level: 'success' | 'warning' | 'info' =
+            notifType === 'HOA_DON_QUA_HAN' || notifType === 'CANH_BAO_THU_TIEN'
+              ? 'warning'
+              : notifType === 'THANH_TOAN_THANH_CONG' || notifType === 'HOP_DONG_TAO_MOI'
+                ? 'success'
+                : 'info';
+
+          notification[level]({
+            message: event.title || 'Thông báo mới',
+            description: event.message || 'Bạn có thông báo mới từ hệ thống Phòng Trọ Xanh.',
+            placement: 'topRight',
+            duration: 5,
+          });
+
+          setLastRealtimeEvent(event);
+          setRealtimeVersion((v) => v + 1);
+          scheduleSilentRefresh();
+          return;
+        }
+
+        if (event.type === 'DATA_CHANGED') {
+          setLastRealtimeEvent(event);
+          setRealtimeVersion((v) => v + 1);
+
+          const isSameActor =
+            Boolean(event.actorEmail) &&
+            Boolean(user?.email) &&
+            event.actorEmail!.toLowerCase() === user!.email.toLowerCase();
+          const justRefreshedManually = Date.now() - lastManualRefreshAtRef.current < 1500;
+
+          if (isSameActor && justRefreshedManually) {
+            return;
+          }
+          scheduleSilentRefresh();
+        }
+      },
+    });
+
+    return () => {
+      client.close();
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [isAuthenticated, token, role, user?.email, logout, scheduleSilentRefresh]);
 
   const unreadThongBaoCount = thongBaoList.filter((tb) => !tb.daDoc).length;
 
@@ -785,6 +940,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dashboardStats,
         loading,
         backendError,
+        realtimeStatus,
+        realtimeVersion,
+        lastRealtimeEvent,
         refreshAllData,
         markThongBaoRead,
         markAllThongBaoRead,

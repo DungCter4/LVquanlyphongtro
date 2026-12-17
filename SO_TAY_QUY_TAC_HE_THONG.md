@@ -347,3 +347,45 @@ Quy trình chỉ giữ **4 trạng thái**:
 | **4** | Hóa đơn chưa hủy còn nợ (`conLai > 0`) & tới/qua `hanThanhToan` | • **Đúng hạn (`hanThanhToan == hôm nay`):** Gửi **`HOA_DON_DEN_HAN`** (nếu hôm nay chưa gửi `HOA_DON_MOI`).<br>• **Quá hạn (`hanThanhToan < hôm nay`):** Chuyển `CHUA_THANH_TOAN` / `THANH_TOAN_MOT_PHAN` → **`QUA_HAN`**; gửi **`HOA_DON_QUA_HAN`** qua Web + Gmail ghi rõ **`Quá hạn X ngày`** và số tiền nợ/thiếu. | • Gửi **1 lần ngay khi vừa quá hạn**.<br>• Nếu **chưa đóng đồng nào (`daTra == 0`)**: nhắc lại **mỗi 5 ngày**.<br>• Nếu **đã đóng 1 phần (`daTra > 0`)**: nhắc phần còn thiếu **sau 15 ngày** kể từ lần đóng cuối / lần nhắc trước. |
 | **5** | Có hợp đồng hiệu lực bị **sót lập hóa đơn** trong 6 tháng gần nhất hoặc còn **hóa đơn nợ / quá hạn** | Gửi cảnh báo **`CANH_BAO_THU_TIEN`** về Chuông Admin & Quản lý (ghi rõ từng phòng sót tháng nào, nợ bao nhiêu, `Quá hạn X ngày`) | Tối đa **1 lần / ngày** |
 | **6** | Có phát sinh thay đổi trong lượt quét (`> 0`) | Gửi báo cáo tổng hợp **`HE_THONG_TU_DONG`** cho Admin & Quản lý | Theo lượt có biến động |
+
+---
+
+## 13. Đồng Bộ Thời Gian Thực (Realtime SSE)
+
+- **Cơ chế kỹ thuật:** Server-Sent Events (**SSE**) một chiều từ Server → Browser qua endpoint `GET /api/realtime/stream` (dùng `SseEmitter` của Spring Boot, kết nối bằng Fetch Streaming kèm header `Authorization: Bearer <token>` để không lộ JWT lên URL).
+- **Quản lý kết nối & An toàn tài nguyên:**
+  - Timeout kết nối `30 phút`, gửi comment `:heartbeat` mỗi `25 giây` để giữ kết nối qua proxy.
+  - Giới hạn tối đa **5 kết nối đồng thời / 1 tài khoản** (vượt ngưỡng tự đóng kết nối cũ nhất); Frontend tự nối lại theo exponential backoff (`2s → 4s → 8s → 16s → 20s`).
+  - Đăng ký `DispatcherType.ASYNC` được `permitAll()` trong `SecurityConfig` để tránh lỗi phân quyền khi `SseEmitter` hoàn tất hoặc timeout.
+- **Tự động phát sự kiện đa màn hình (không cần bấm F5):**
+  - `RealtimeMutationInterceptor` tự phát `DATA_CHANGED` sau khi mọi API ghi dữ liệu (`POST/PUT/PATCH/DELETE` và callback VNPay `vnpay-verify` / `vnpay-ipn`) trả `2xx` thành công (chỉ mang metadata `domain`, `action`, `actorEmail`, `timestamp` — client nhận tín hiệu sẽ tự tải lại dữ liệu âm thầm theo RBAC của vai trò mình).
+  - `ThongBaoServiceImpl` đẩy sự kiện `NOTIFICATION` **đích danh người nhận** sau khi giao dịch DB commit thành công (`publishAfterCommit`), làm Chuông thông báo & popup góc phải (`notification`) bật tức thì ngay khi có thông báo mới (hóa đơn mới, biên lai VietQR chờ duyệt, đặt lịch xem phòng mới, nhắc nợ, thay đổi hợp đồng...).
+  - `SystemAutomationScheduler` cũng phát `DATA_CHANGED` (`domain = AUTOMATION`) mỗi khi quét ngầm `08:00` / hằng giờ phát sinh nhắc hạn, hóa đơn mới hoặc quá hạn.
+- **Chỉ báo trạng thái trên Header:** Badge **Trực tiếp** (xanh lá) / **Đang nối lại...** (cam) hiển thị ngay cạnh Chuông thông báo giúp người dùng nhận biết luồng SSE đang hoạt động.
+- **Thu hồi phiên tức thì khi khóa / xóa tài khoản:**
+  - `JwtAuthenticationFilter` kiểm tra trạng thái tài khoản (`trangThai = true`) và vai trò mới nhất từ MySQL trên mọi request có JWT → khi Admin/Quản lý khóa hoặc xóa tài khoản, mọi JWT cũ bị chặn ngay lập tức (`401 Unauthorized`) mà không chờ hết 24 giờ.
+  - Đồng thời `NguoiDungServiceImpl` gửi tín hiệu **`FORCE_LOGOUT`** qua SSE để đăng xuất ngay lập tức khỏi trình duyệt đang mở.
+- **Giới hạn tần suất theo IP (Rate Limiting):** `RateLimitFilter` chống dò mật khẩu & spam trên các API công khai (`429 Too Many Requests`):
+  - `POST /api/auth/login`: tối đa **15 lần / phút** theo IP.
+  - `POST /api/auth/forgot-password`: tối đa **5 lần / 10 phút** theo IP.
+  - `POST /api/auth/reset-password`: tối đa **10 lần / 10 phút** theo IP.
+  - `POST /api/public/dang-ky-thue`: tối đa **5 lần / 10 phút** theo IP.
+  - `POST /api/auth/refresh`: tối đa **30 lần / phút** theo IP.
+
+---
+
+## 14. Cơ Chế Xác Thực 3 Lớp (Access Token + Refresh Token + Login Session)
+
+- **Kiến trúc 3 thành phần:**
+  1. **Access Token (JWT, hạn `15 phút` — `jwt.expiration=900000`):** Dùng để xác thực mọi REST API & kết nối SSE; mang claim `sid` gắn với mã phiên đăng nhập (`ma_phien`). Thời hạn ngắn giúp giảm thiểu rủi ro nếu token bị lộ.
+  2. **Refresh Token (Opaque 48-byte `SecureRandom`, hạn `7 ngày` — `jwt.refresh-expiration=604800000`):** Chỉ lưu bản băm **SHA-256** (`refresh_token_hash`) trong DB (không lưu bản rõ). Khi Access Token hết 15 phút, Frontend tự âm thầm gọi `POST /api/auth/refresh` (cơ chế *Single-Flight* chống race-condition) để nhận cặp Access Token + Refresh Token mới (**Refresh Token Rotation** — token cũ bị thay thế ngay lập tức, không dùng lại được).
+  3. **Login Session (Bảng `phien_dang_nhap` trên MySQL):** Lưu từng phiên đăng nhập kèm tên thiết bị/trình duyệt thân thiện (`thiet_bi`), IP (`dia_chi_ip`), trạng thái `ghi_nho`, thời gian tạo/dùng cuối/hết hạn và cờ thu hồi (`da_thu_hoi`).
+- **Quy tắc "Ghi nhớ đăng nhập" & Dọn phiên cũ:**
+  - **Mặc định không tích (`ghiNho = false`):** Lưu token ở **`sessionStorage`** — khi người dùng làm việc quá 15 phút vẫn tự gia hạn mượt mà và F5 không mất phiên, nhưng **hễ tắt trình duyệt mở lại là tự quay về trang Đăng nhập `/login`** (không tự nhảy thẳng vào Admin).
+  - **Khi chủ động tích "Ghi nhớ đăng nhập (7 ngày)" (`ghiNho = true`):** Lưu vào **`localStorage`**; khi mở lại web dù Access Token đã quá 15 phút, `AuthContext` vẫn tự dùng Refresh Token khôi phục phiên âm thầm (tối đa 7 ngày).
+  - **Đăng nhập nhanh (Quick Demo):** Luôn dùng `sessionStorage` để đóng trình duyệt là về lại trang Đăng nhập.
+- **Thu hồi phiên tức thì & Quản lý thiết bị (`GET/DELETE /api/auth/sessions`, `POST /api/auth/logout`, `POST /api/auth/logout-all`):**
+  - `JwtAuthenticationFilter` kiểm tra cả trạng thái tài khoản (`trangThai = true`) lẫn hiệu lực của `sid` trong `phien_dang_nhap` trên mọi request nội bộ (`401` ngay lập tức nếu phiên đã `da_thu_hoi = true` hoặc hết hạn).
+  - **Đăng xuất** gọi `POST /api/auth/logout` thu hồi phiên ngay trên DB.
+  - **Đổi mật khẩu / Đặt lại OTP / Khóa tài khoản / Xóa tài khoản / Đăng xuất tất cả thiết bị:** Tự động thu hồi toàn bộ phiên đang mở (`da_thu_hoi = true`) và đẩy **`FORCE_LOGOUT`** qua SSE để đăng xuất ngay lập tức khỏi mọi tab trình duyệt.
+  - Người dùng có thể mở **Avatar → Hồ sơ cá nhân → Tab `Phiên đăng nhập`** để xem các thiết bị đang đăng nhập, thu hồi từng thiết bị khác hoặc bấm **Đăng xuất tất cả thiết bị**.

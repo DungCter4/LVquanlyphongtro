@@ -1,15 +1,18 @@
 package com.phongtro.service.impl;
 
 import com.phongtro.dto.ContractChangeItem;
+import com.phongtro.dto.RealtimeEventDto;
 import com.phongtro.dto.ThongBaoResponse;
 import com.phongtro.entity.*;
 import com.phongtro.enums.VaiTro;
 import com.phongtro.exception.ResourceNotFoundException;
 import com.phongtro.repository.*;
 import com.phongtro.service.EmailService;
+import com.phongtro.service.RealtimeSseService;
 import com.phongtro.service.ThongBaoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +33,9 @@ public class ThongBaoServiceImpl implements ThongBaoService {
     private final NguoiDungRepository nguoiDungRepository;
     private final HopDongNguoiThueRepository hopDongNguoiThueRepository;
     private final EmailService emailService;
+
+    @Autowired(required = false)
+    private RealtimeSseService realtimeSseService;
 
     @Override
     @Transactional(readOnly = true)
@@ -124,6 +130,7 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                         .build());
             }
             thongBaoNguoiNhanRepository.saveAll(links);
+            pushRealtimeNotification(recipients.webUsers().values(), loai, tieuDe, tomTat);
         } else {
             log.debug("[THONG-BAO] Hợp đồng {} chưa có tài khoản người dùng nào liên kết để hiển thị trên Web.", maHopDong);
         }
@@ -167,6 +174,7 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                         .build());
             }
             thongBaoNguoiNhanRepository.saveAll(links);
+            pushRealtimeNotification(recipients.webUsers().values(), loai, tieuDe, noiDung);
         }
 
         if (!recipients.emailAddresses().isEmpty()) {
@@ -204,6 +212,7 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                         .build());
             }
             thongBaoNguoiNhanRepository.saveAll(links);
+            pushRealtimeNotification(recipients.webUsers().values(), "NHAC_SAP_DEN_HAN", tieuDe, noiDung);
         }
 
         if (!recipients.emailAddresses().isEmpty()) {
@@ -262,6 +271,7 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                     .build());
         }
         thongBaoNguoiNhanRepository.saveAll(links);
+        pushRealtimeNotification(managers, "THANH_TOAN_CHO_DUYET", tieuDe, noiDung);
     }
 
     @Override
@@ -384,6 +394,7 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                         .build());
             }
             thongBaoNguoiNhanRepository.saveAll(links);
+            pushRealtimeNotification(uniqueUsers.values(), loai, tieuDe, noiDung);
         }
     }
 
@@ -675,6 +686,50 @@ public class ThongBaoServiceImpl implements ThongBaoService {
                 .daDoc(Boolean.TRUE.equals(record.getDaDoc()))
                 .ngayDoc(record.getNgayDoc())
                 .build();
+    }
+
+    private void pushRealtimeNotification(
+            Collection<NguoiDung> recipients,
+            String loai,
+            String tieuDe,
+            String noiDung) {
+        if (realtimeSseService == null || recipients == null || recipients.isEmpty()) {
+            return;
+        }
+        List<String> emails = recipients.stream()
+                .filter(Objects::nonNull)
+                .map(NguoiDung::getEmail)
+                .filter(e -> e != null && !e.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (emails.isEmpty()) {
+            return;
+        }
+        String safeTitle = truncateTitle(tieuDe);
+        String preview = buildRealtimePreview(noiDung);
+        realtimeSseService.publishAfterCommit(() -> realtimeSseService.publishToUsers(
+                emails,
+                RealtimeEventDto.builder()
+                        .type("NOTIFICATION")
+                        .domain("THONG_BAO")
+                        .action("NEW_NOTIFICATION")
+                        .notificationType(loai)
+                        .title(safeTitle)
+                        .message(preview)
+                        .build()
+        ));
+    }
+
+    private String buildRealtimePreview(String noiDung) {
+        if (noiDung == null || noiDung.isBlank()) {
+            return "";
+        }
+        String collapsed = noiDung.replace("\r\n", " ").replace("\n", " • ").trim();
+        if (collapsed.length() <= 180) {
+            return collapsed;
+        }
+        return collapsed.substring(0, 177) + "...";
     }
 
     private record RecipientResolution(Map<Long, NguoiDung> webUsers, Set<String> emailAddresses) {

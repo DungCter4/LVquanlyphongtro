@@ -16,4 +16,11 @@ public class LoginRequest {
 
     @NotBlank(message = "Mật khẩu không được để trống")
     private String matKhau;
+
+    private Boolean ghiNho;
+
+    public LoginRequest(String email, String matKhau) {
+        this.email = email;
+        this.matKhau = matKhau;
+    }
 }

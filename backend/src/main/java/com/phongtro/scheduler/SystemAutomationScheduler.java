@@ -1,9 +1,12 @@
 package com.phongtro.scheduler;
 
 import com.phongtro.dto.AutomationRunResult;
+import com.phongtro.dto.RealtimeEventDto;
+import com.phongtro.service.RealtimeSseService;
 import com.phongtro.service.SystemAutomationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -18,6 +21,9 @@ import org.springframework.stereotype.Component;
 public class SystemAutomationScheduler {
 
     private final SystemAutomationService systemAutomationService;
+
+    @Autowired(required = false)
+    private RealtimeSseService realtimeSseService;
 
     @Value("${app.scheduler.run-on-startup:true}")
     private boolean runOnStartup = true;
@@ -40,6 +46,7 @@ public class SystemAutomationScheduler {
         try {
             AutomationRunResult result = systemAutomationService.runDailyChecks();
             log.info("[SCHEDULER-08H] {}", result.getMessage());
+            notifyClientsIfChanged(result);
         } catch (Exception ex) {
             log.error("[SCHEDULER-ERROR] Lỗi khi chạy tác vụ tự động hằng ngày: {}", ex.getMessage(), ex);
         }
@@ -54,9 +61,29 @@ public class SystemAutomationScheduler {
                     || result.getOverdueInvoicesUpdated() > 0
                     || result.getNotificationsSent() > 0) {
                 log.info("[SCHEDULER-HOURLY] {}", result.getMessage());
+                notifyClientsIfChanged(result);
             }
         } catch (Exception ex) {
             log.error("[SCHEDULER-HOURLY-ERROR] Lỗi khi kiểm tra tự động hằng giờ: {}", ex.getMessage(), ex);
         }
+    }
+
+    private void notifyClientsIfChanged(AutomationRunResult result) {
+        if (realtimeSseService == null || result == null) {
+            return;
+        }
+        boolean hasChanges = result.getUpcomingRemindersSent() > 0
+                || result.getAutoInvoicesCreated() > 0
+                || result.getOverdueInvoicesUpdated() > 0
+                || result.getNotificationsSent() > 0;
+        if (!hasChanges) {
+            return;
+        }
+        realtimeSseService.publishToAll(RealtimeEventDto.builder()
+                .type("DATA_CHANGED")
+                .domain("AUTOMATION")
+                .action("SCHEDULER")
+                .message(result.getMessage())
+                .build());
     }
 }

@@ -19,6 +19,9 @@ import {
   Form,
   Drawer,
   Grid,
+  Tooltip,
+  Popconfirm,
+  Spin,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -44,12 +47,15 @@ import {
   PhoneOutlined,
   MailOutlined,
   CalendarOutlined,
+  DesktopOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
-import { authApi, ThongBaoItem } from '../../api/services';
+import { authApi, PhienDangNhapItem, ThongBaoItem } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
+import { formatDateTimeVN } from '../../utils/formatDate';
 import { VaiTro } from '../../types';
 
 const { Header, Sider, Content } = Layout;
@@ -86,13 +92,17 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
-  const [profileModalTab, setProfileModalTab] = useState<'PROFILE' | 'PASSWORD'>('PROFILE');
+  const [profileModalTab, setProfileModalTab] = useState<'PROFILE' | 'PASSWORD' | 'SESSIONS'>('PROFILE');
   const [profileSaving, setProfileSaving] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [sessions, setSessions] = useState<PhienDangNhapItem[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [revokingId, setRevokingId] = useState<number | null>(null);
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
   const [profileForm] = Form.useForm();
   const [passwordForm] = Form.useForm();
 
-  const { user, role, logout, quickLoginAsRole, updateCurrentUser } = useAuth();
+  const { user, role, logout, logoutAll, quickLoginAsRole, updateCurrentUser } = useAuth();
   const {
     backendError,
     refreshAllData,
@@ -105,6 +115,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     unreadThongBaoCount,
     markThongBaoRead,
     markAllThongBaoRead,
+    realtimeStatus,
   } = useData();
   const navigate = useNavigate();
   const location = useLocation();
@@ -177,7 +188,19 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     };
   }, [searchQuery, role, user?.phongId, user?.maPhong, phongList, nguoiThueList, hopDongList, hoaDonList]);
 
-  const openProfileModal = (tab: 'PROFILE' | 'PASSWORD') => {
+  const loadMySessions = async () => {
+    try {
+      setSessionsLoading(true);
+      const data = await authApi.getSessions();
+      setSessions(data);
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể tải danh sách phiên đăng nhập!'));
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const openProfileModal = (tab: 'PROFILE' | 'PASSWORD' | 'SESSIONS') => {
     setProfileModalTab(tab);
     profileForm.setFieldsValue({
       email: user?.email || '',
@@ -186,6 +209,36 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     });
     passwordForm.resetFields();
     setProfileModalOpen(true);
+    if (tab === 'SESSIONS') {
+      void loadMySessions();
+    }
+  };
+
+  const handleRevokeSession = async (sessionId: number) => {
+    try {
+      setRevokingId(sessionId);
+      await authApi.revokeSession(sessionId);
+      message.success('Đã thu hồi phiên đăng nhập!');
+      await loadMySessions();
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể thu hồi phiên đăng nhập!'));
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleLogoutAllDevices = async () => {
+    try {
+      setLoggingOutAll(true);
+      await logoutAll();
+      message.success('Đã đăng xuất khỏi tất cả thiết bị!');
+      setProfileModalOpen(false);
+      navigate('/login');
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể đăng xuất tất cả thiết bị!'));
+    } finally {
+      setLoggingOutAll(false);
+    }
   };
 
   const handleSaveProfile = async (values: { hoTen: string; soDienThoai?: string }) => {
@@ -977,6 +1030,50 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               </Button>
             </Dropdown>
 
+            {/* Chỉ báo kết nối Realtime SSE */}
+            {realtimeStatus !== 'disconnected' && (
+              <Tooltip
+                title={
+                  realtimeStatus === 'connected'
+                    ? 'Đồng bộ thời gian thực (SSE) đang hoạt động — dữ liệu và thông báo tự cập nhật không cần F5'
+                    : 'Đang tự động kết nối lại luồng dữ liệu thời gian thực (SSE)...'
+                }
+              >
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: isMobile ? '4px 8px' : '4px 10px',
+                    borderRadius: 999,
+                    background: realtimeStatus === 'connected' ? '#f0fdf4' : '#fffbeb',
+                    border: `1px solid ${realtimeStatus === 'connected' ? '#bbf7d0' : '#fde68a'}`,
+                    color: realtimeStatus === 'connected' ? '#15803d' : '#b45309',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    lineHeight: 1,
+                    userSelect: 'none',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      backgroundColor: realtimeStatus === 'connected' ? '#22c55e' : '#f59e0b',
+                      display: 'inline-block',
+                      flexShrink: 0,
+                    }}
+                  />
+                  {!isMobile && (
+                    <span>
+                      {realtimeStatus === 'connected' ? 'Trực tiếp' : 'Đang nối lại...'}
+                    </span>
+                  )}
+                </div>
+              </Tooltip>
+            )}
+
             {/* Chuông thông báo */}
             <Popover
               content={renderNotifPopoverContent()}
@@ -1276,7 +1373,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       >
         <Tabs
           activeKey={profileModalTab}
-          onChange={(k) => setProfileModalTab(k as 'PROFILE' | 'PASSWORD')}
+          onChange={(k) => {
+            const nextTab = k as 'PROFILE' | 'PASSWORD' | 'SESSIONS';
+            setProfileModalTab(nextTab);
+            if (nextTab === 'SESSIONS') {
+              void loadMySessions();
+            }
+          }}
           items={[
             {
               key: 'PROFILE',
@@ -1393,6 +1496,107 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                     </Space>
                   </div>
                 </Form>
+              ),
+            },
+            {
+              key: 'SESSIONS',
+              label: (
+                <span>
+                  <DesktopOutlined style={{ marginRight: 6 }} />
+                  Phiên đăng nhập
+                </span>
+              ),
+              children: (
+                <div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: 12,
+                      flexWrap: 'wrap',
+                      gap: 8,
+                    }}
+                  >
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      Access Token: 15 phút • Refresh Token: 7 ngày
+                    </Text>
+                    <Popconfirm
+                      title="Đăng xuất khỏi tất cả thiết bị?"
+                      description="Mọi phiên đăng nhập (bao gồm cả thiết bị hiện tại) sẽ bị thu hồi ngay."
+                      okText="Đăng xuất tất cả"
+                      cancelText="Hủy"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={handleLogoutAllDevices}
+                    >
+                      <Button danger size="small" loading={loggingOutAll}>
+                        Đăng xuất tất cả thiết bị
+                      </Button>
+                    </Popconfirm>
+                  </div>
+
+                  {sessionsLoading ? (
+                    <div style={{ textAlign: 'center', padding: '24px 0' }}>
+                      <Spin />
+                    </div>
+                  ) : sessions.length === 0 ? (
+                    <Empty
+                      image={Empty.PRESENTED_IMAGE_SIMPLE}
+                      description="Không tìm thấy phiên đăng nhập nào đang hoạt động"
+                    />
+                  ) : (
+                    <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {sessions.map((s) => (
+                        <div
+                          key={s.id}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 10,
+                            border: s.phienHienTai ? '1px solid #86efac' : '1px solid #e2e8f0',
+                            background: s.phienHienTai ? '#f0fdf4' : '#f8fafc',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 10,
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <DesktopOutlined style={{ color: '#2563eb' }} />
+                              <strong style={{ fontSize: 13 }}>{s.thietBi || 'Trình duyệt Web'}</strong>
+                              {s.phienHienTai && <Tag color="green" style={{ margin: 0 }}>Phiên hiện tại</Tag>}
+                              {s.ghiNho && <Tag color="blue" style={{ margin: 0 }}>Ghi nhớ 7 ngày</Tag>}
+                            </div>
+                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                              IP: {s.diaChiIp || '-'} • Hoạt động cuối: {formatDateTimeVN(s.lanDungCuoi)}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                              Hết hạn: {formatDateTimeVN(s.ngayHetHan)}
+                            </div>
+                          </div>
+
+                          {!s.phienHienTai && (
+                            <Popconfirm
+                              title="Thu hồi phiên đăng nhập này?"
+                              okText="Thu hồi"
+                              cancelText="Hủy"
+                              onConfirm={() => handleRevokeSession(s.id)}
+                            >
+                              <Button
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                loading={revokingId === s.id}
+                              >
+                                Thu hồi
+                              </Button>
+                            </Popconfirm>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ),
             },
           ]}

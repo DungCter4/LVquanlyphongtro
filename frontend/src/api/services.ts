@@ -16,6 +16,11 @@ import { LoaiDienNuoc, TrangThaiDangKy, TrangThaiHoaDon, TrangThaiHopDong, Trang
 
 export interface BackendLoginResponse {
   token: string;
+  refreshToken?: string;
+  sessionId?: string;
+  expiresInSeconds?: number;
+  refreshExpiresInSeconds?: number;
+  ghiNho?: boolean;
   tokenType: string;
   id: number;
   email: string;
@@ -26,6 +31,18 @@ export interface BackendLoginResponse {
   phongId?: number;
   maPhong?: string;
   laNguoiDaiDien?: boolean;
+}
+
+export interface PhienDangNhapItem {
+  id: number;
+  maPhien: string;
+  thietBi: string;
+  diaChiIp: string;
+  ghiNho: boolean;
+  ngayTao: string;
+  lanDungCuoi: string;
+  ngayHetHan: string;
+  phienHienTai: boolean;
 }
 
 export interface ThanhLyResponse {
@@ -221,9 +238,30 @@ function mapSuaChuaFromBackend(raw: any): YeuCauSuaChuaItem {
 }
 
 export const authApi = {
-  login: async (email: string, matKhau: string): Promise<BackendLoginResponse> => {
-    const { data } = await axiosClient.post<BackendLoginResponse>('/auth/login', { email, matKhau });
+  login: async (email: string, matKhau: string, ghiNho = false): Promise<BackendLoginResponse> => {
+    const { data } = await axiosClient.post<BackendLoginResponse>('/auth/login', { email, matKhau, ghiNho });
     return data;
+  },
+  refresh: async (refreshToken: string): Promise<BackendLoginResponse> => {
+    const { data } = await axiosClient.post<BackendLoginResponse>('/auth/refresh', { refreshToken });
+    return data;
+  },
+  logout: async (refreshToken?: string | null): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>('/auth/logout', {
+      refreshToken: refreshToken || undefined,
+    });
+    return data;
+  },
+  logoutAll: async (): Promise<{ message: string }> => {
+    const { data } = await axiosClient.post<{ message: string }>('/auth/logout-all');
+    return data;
+  },
+  getSessions: async (): Promise<PhienDangNhapItem[]> => {
+    const { data } = await axiosClient.get<PhienDangNhapItem[]>('/auth/sessions');
+    return data;
+  },
+  revokeSession: async (sessionId: number): Promise<void> => {
+    await axiosClient.delete(`/auth/sessions/${sessionId}`);
   },
   me: async (): Promise<BackendLoginResponse> => {
     const { data } = await axiosClient.get<BackendLoginResponse>('/auth/me');

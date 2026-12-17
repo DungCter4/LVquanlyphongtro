@@ -33,12 +33,14 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { VaiTro } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
+import { useData } from '../../contexts/DataContext';
 import { nguoiDungApi, NguoiDungItem } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
 import { formatDateVN } from '../../utils/formatDate';
 
 export const DanhSachTaiKhoan: React.FC = () => {
   const { user, role } = useAuth();
+  const { realtimeVersion, lastRealtimeEvent } = useData();
   const navigate = useNavigate();
 
   const isAdmin = role === VaiTro.ADMIN;
@@ -60,22 +62,36 @@ export const DanhSachTaiKhoan: React.FC = () => {
   const [resetTarget, setResetTarget] = useState<NguoiDungItem | null>(null);
   const [resetForm] = Form.useForm();
 
-  const fetchAccounts = useCallback(async () => {
+  const fetchAccounts = useCallback(async (silent = false) => {
     if (!canAccess) return;
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
     try {
       const data = await nguoiDungApi.getAll();
       setAccounts(data);
     } catch (err) {
-      message.error(extractApiErrorMessage(err, 'Không thể tải danh sách tài khoản!'));
+      if (!silent) {
+        message.error(extractApiErrorMessage(err, 'Không thể tải danh sách tài khoản!'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [canAccess]);
 
   useEffect(() => {
     fetchAccounts();
   }, [fetchAccounts, role]);
+
+  useEffect(() => {
+    if (realtimeVersion === 0) return;
+    const domain = lastRealtimeEvent?.domain;
+    if (!domain || ['NGUOI_DUNG', 'NGUOI_THUE'].includes(domain)) {
+      void fetchAccounts(true);
+    }
+  }, [realtimeVersion, lastRealtimeEvent, fetchAccounts]);
 
   if (!canAccess) {
     return (

@@ -41,7 +41,7 @@ const fmtVnd = (n?: number | null) => `${new Intl.NumberFormat('vi-VN').format(N
 
 export const DanhSachDangKyThue: React.FC = () => {
   const { role } = useAuth();
-  const { refreshAllData } = useData();
+  const { refreshAllData, realtimeVersion, lastRealtimeEvent } = useData();
   const navigate = useNavigate();
 
   const [list, setList] = useState<DangKyThueItem[]>([]);
@@ -58,21 +58,35 @@ export const DanhSachDangKyThue: React.FC = () => {
   const isManagerOrAdmin = role === VaiTro.ADMIN || role === VaiTro.QUAN_LY;
   const isStaffOrHigher = isManagerOrAdmin || role === VaiTro.NHAN_VIEN;
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) {
+        setLoading(true);
+      }
       const data = await dangKyThueApi.getAll();
       setList(data);
     } catch (err) {
-      message.error(extractApiErrorMessage(err, 'Không thể tải danh sách đặt lịch thuê phòng!'));
+      if (!silent) {
+        message.error(extractApiErrorMessage(err, 'Không thể tải danh sách đặt lịch thuê phòng!'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     loadBookings();
   }, [loadBookings]);
+
+  useEffect(() => {
+    if (realtimeVersion === 0) return;
+    const domain = lastRealtimeEvent?.domain;
+    if (!domain || ['DANG_KY_THUE', 'HOP_DONG', 'PHONG', 'AUTOMATION'].includes(domain)) {
+      void loadBookings(true);
+    }
+  }, [realtimeVersion, lastRealtimeEvent, loadBookings]);
 
   const counts = useMemo(() => {
     const pending = list.filter((d) => d.trangThai === TrangThaiDangKy.CHO_XAC_NHAN).length;
@@ -393,7 +407,7 @@ export const DanhSachDangKyThue: React.FC = () => {
           <Button icon={<CalendarOutlined />} onClick={() => navigate('/xem-phong')}>
             Mở trang /xem-phong
           </Button>
-          <Button icon={<ReloadOutlined />} onClick={loadBookings} loading={loading}>
+          <Button icon={<ReloadOutlined />} onClick={() => void loadBookings(false)} loading={loading}>
             Làm mới
           </Button>
         </Space>

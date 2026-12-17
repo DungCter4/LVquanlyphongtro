@@ -7,6 +7,7 @@ import com.phongtro.dto.UpdateNguoiDungRequest;
 import com.phongtro.entity.HopDong;
 import com.phongtro.entity.NguoiDung;
 import com.phongtro.entity.NguoiThue;
+import com.phongtro.entity.PhienDangNhap;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.VaiTro;
 import com.phongtro.exception.BusinessException;
@@ -14,13 +15,17 @@ import com.phongtro.exception.ResourceNotFoundException;
 import com.phongtro.repository.HopDongRepository;
 import com.phongtro.repository.NguoiDungRepository;
 import com.phongtro.repository.NguoiThueRepository;
+import com.phongtro.repository.PhienDangNhapRepository;
 import com.phongtro.service.NguoiDungService;
+import com.phongtro.service.RealtimeSseService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -38,6 +43,12 @@ public class NguoiDungServiceImpl implements NguoiDungService {
     private final NguoiThueRepository nguoiThueRepository;
     private final HopDongRepository hopDongRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @Autowired(required = false)
+    private RealtimeSseService realtimeSseService;
+
+    @Autowired(required = false)
+    private PhienDangNhapRepository phienDangNhapRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -147,7 +158,28 @@ public class NguoiDungServiceImpl implements NguoiDungService {
         ensureCanManageTargetRole(callerRole, target.getVaiTro());
 
         target.setTrangThai(!Boolean.TRUE.equals(target.getTrangThai()));
-        return toResponse(nguoiDungRepository.save(target));
+        NguoiDung saved = nguoiDungRepository.save(target);
+        if (!Boolean.TRUE.equals(saved.getTrangThai())) {
+            if (phienDangNhapRepository != null) {
+                List<PhienDangNhap> sessions = phienDangNhapRepository.findByNguoiDungIdAndDaThuHoiFalse(saved.getId());
+                if (!sessions.isEmpty()) {
+                    LocalDateTime now = LocalDateTime.now();
+                    for (PhienDangNhap s : sessions) {
+                        s.setDaThuHoi(true);
+                        s.setNgayThuHoi(now);
+                    }
+                    phienDangNhapRepository.saveAll(sessions);
+                }
+            }
+            if (realtimeSseService != null) {
+                String targetEmail = saved.getEmail();
+                realtimeSseService.publishAfterCommit(() -> realtimeSseService.disconnectUser(
+                        targetEmail,
+                        "Tài khoản của bạn đã bị Quản trị viên khóa!"
+                ));
+            }
+        }
+        return toResponse(saved);
     }
 
     @Override
@@ -197,7 +229,17 @@ public class NguoiDungServiceImpl implements NguoiDungService {
             nguoiThueRepository.save(tenant);
         }
 
+        String targetEmail = target.getEmail();
+        if (phienDangNhapRepository != null) {
+            phienDangNhapRepository.deleteByNguoiDungId(id);
+        }
         nguoiDungRepository.deleteById(id);
+        if (realtimeSseService != null && targetEmail != null) {
+            realtimeSseService.publishAfterCommit(() -> realtimeSseService.disconnectUser(
+                    targetEmail,
+                    "Tài khoản của bạn đã bị xóa khỏi hệ thống!"
+            ));
+        }
     }
 
     private void ensureCanAccessAccountManagement(VaiTro callerRole) {
