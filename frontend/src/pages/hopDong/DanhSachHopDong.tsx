@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -24,7 +26,6 @@ import {
 } from 'antd';
 import {
   PlusOutlined,
-  SearchOutlined,
   EyeOutlined,
   CheckCircleOutlined,
   DeleteOutlined,
@@ -434,12 +435,14 @@ export const DanhSachHopDong: React.FC = () => {
       );
     }
 
-    const memberNames = (c.danhSachNguoiO || []).map((m) => m.hoTen.toLowerCase()).join(' ');
-    const matchSearch =
-      c.maHopDong.toLowerCase().includes(searchText.toLowerCase()) ||
-      c.maPhong.toLowerCase().includes(searchText.toLowerCase()) ||
-      c.tenNguoiDaiDien.toLowerCase().includes(searchText.toLowerCase()) ||
-      memberNames.includes(searchText.toLowerCase());
+    const memberNames = (c.danhSachNguoiO || []).map((m) => m.hoTen).join(' ');
+    const matchSearch = matchesSearch(
+      searchText,
+      c.maHopDong,
+      c.maPhong,
+      c.tenNguoiDaiDien,
+      memberNames
+    );
 
     const matchPhong = filterPhongId === 'ALL' || c.phongId === filterPhongId;
     const matchStatus = filterTrangThai === 'ALL' || c.trangThai === filterTrangThai;
@@ -451,6 +454,21 @@ export const DanhSachHopDong: React.FC = () => {
     filterPhongId !== 'ALL' ? phongList.find((p) => p.id === filterPhongId) : undefined;
   const activeFilterRoomName =
     activeFilterRoomObj?.maPhong || searchParams.get('maPhong') || (filterPhongId !== 'ALL' ? `#${filterPhongId}` : '');
+
+  const contractSuggestions = useMemo(
+    () =>
+      hopDongList.map((c) => {
+        const members = (c.danhSachNguoiO || []).map((m) => m.hoTen).join(', ');
+        return {
+          value: c.tenNguoiDaiDien || c.maHopDong,
+          label: `${c.maHopDong} — ${c.tenNguoiDaiDien}`,
+          subLabel: members || undefined,
+          tag: c.maPhong,
+          searchText: `${c.maPhong} ${members}`,
+        };
+      }),
+    [hopDongList]
+  );
 
   const columns = [
     {
@@ -742,12 +760,11 @@ export const DanhSachHopDong: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={isTenant ? 12 : 9}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder="Tìm theo mã HĐ, mã phòng, người thuê..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={contractSuggestions}
             />
           </Col>
           {!isTenant && (

@@ -445,4 +445,45 @@ class PhongAndAuthServiceTest {
         verify(hinhAnhPhongRepository).findByPhongIdInOrderByLaAnhBiaDescThuTuAscIdAsc(List.of(1L, 2L));
         verify(hopDongRepository).findByPhongIdInAndTrangThaiIn(eq(List.of(1L, 2L)), anyList());
     }
+
+    @Test
+    @DisplayName("Cập nhật trạng thái phòng giữ nguyên thông tin chi tiết phòng (dùng cho Nhân viên)")
+    void updateStatus_ChangesOnlyRoomStatusAndPreservesDetails() {
+        KhuNha khuA = KhuNha.builder().id(1L).tenKhu("Khu A").build();
+        Phong existing = Phong.builder()
+                .id(10L).khuNha(khuA).maPhong("A205").tenPhong("Phòng A205")
+                .giaThue(BigDecimal.valueOf(3500000)).noiThat("Máy lạnh, Giường 1m6")
+                .trangThai(TrangThaiPhong.TRONG).build();
+
+        when(phongRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(hopDongRepository.existsByPhongIdAndTrangThaiIn(eq(10L), anyList())).thenReturn(false);
+        when(phongRepository.save(any(Phong.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(hinhAnhPhongRepository.findByPhongIdOrderByLaAnhBiaDescThuTuAscIdAsc(10L)).thenReturn(Collections.emptyList());
+        when(taiSanPhongRepository.findByPhongId(10L)).thenReturn(Collections.emptyList());
+        when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(10L), anyList())).thenReturn(Optional.empty());
+        when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(10L)).thenReturn(Collections.emptyList());
+
+        PhongResponse res = phongService.updateStatus(10L, TrangThaiPhong.DANG_SUA_CHUA);
+
+        assertEquals(TrangThaiPhong.DANG_SUA_CHUA, res.getTrangThai());
+        assertEquals("A205", res.getMaPhong());
+        assertEquals(BigDecimal.valueOf(3500000), res.getGiaThue());
+        assertEquals("Máy lạnh, Giường 1m6", res.getNoiThat());
+    }
+
+    @Test
+    @DisplayName("CHẶN đổi trạng thái phòng đang có hợp đồng hiệu lực sang TRONG qua API trạng thái")
+    void updateStatus_HasActiveContract_CannotForceVacant() {
+        KhuNha khuA = KhuNha.builder().id(1L).tenKhu("Khu A").build();
+        Phong existing = Phong.builder()
+                .id(11L).khuNha(khuA).maPhong("A102").giaThue(BigDecimal.valueOf(4000000))
+                .trangThai(TrangThaiPhong.DANG_THUE).build();
+
+        when(phongRepository.findById(11L)).thenReturn(Optional.of(existing));
+        when(hopDongRepository.existsByPhongIdAndTrangThaiIn(eq(11L), anyList())).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> phongService.updateStatus(11L, TrangThaiPhong.TRONG));
+        assertTrue(ex.getMessage().contains("đang có hợp đồng hiệu lực"));
+    }
 }

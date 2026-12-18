@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Row,
   Col,
@@ -20,7 +22,6 @@ import {
   Grid,
 } from 'antd';
 import {
-  SearchOutlined,
   EyeOutlined,
   PictureOutlined,
   LoginOutlined,
@@ -164,14 +165,27 @@ export const XemPhong: React.FC = () => {
 
   const vacantCount = rooms.filter((r) => r.trangThai === TrangThaiPhong.TRONG).length;
 
+  const roomSuggestions = useMemo(
+    () =>
+      rooms.map((r) => ({
+        value: r.maPhong,
+        label: `${r.maPhong} — ${r.tenPhong}`,
+        subLabel: [r.tenKhu, r.noiThat].filter(Boolean).join(' • '),
+        tag: r.maPhong,
+        searchText: [r.moTa, r.noiThat, r.tenKhu].filter(Boolean).join(' '),
+      })),
+    [rooms]
+  );
+
   const filteredRooms = rooms.filter((r) => {
-    const kw = searchText.trim().toLowerCase();
-    const matchSearch =
-      !kw ||
-      r.maPhong.toLowerCase().includes(kw) ||
-      (r.tenPhong || '').toLowerCase().includes(kw) ||
-      (r.moTa || '').toLowerCase().includes(kw) ||
-      (r.noiThat || '').toLowerCase().includes(kw);
+    const matchSearch = matchesSearch(
+      searchText,
+      r.maPhong,
+      r.tenPhong,
+      r.tenKhu,
+      r.moTa,
+      r.noiThat
+    );
     const matchKhu = filterKhu === 'ALL' || r.khuNhaId === filterKhu;
     const matchStatus = filterStatus === 'ALL' || r.trangThai === TrangThaiPhong.TRONG;
     let matchPrice = true;
@@ -251,12 +265,11 @@ export const XemPhong: React.FC = () => {
       >
         <Row gutter={[12, 12]} align="middle">
           <Col xs={24} md={8}>
-            <Input
-              prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            <SearchSuggestInput
               placeholder="Tìm mã phòng, gác lửng, ban công, máy lạnh..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={roomSuggestions}
             />
           </Col>
           <Col xs={12} md={5}>
@@ -694,7 +707,7 @@ export const XemPhong: React.FC = () => {
           background: 'rgba(255, 255, 255, 0.96)',
           backdropFilter: 'blur(8px)',
           borderBottom: '1px solid #e2e8f0',
-          zIndex: 1000,
+          zIndex: 100,
           padding: isCompactMobile ? '0 12px' : '0 24px',
           display: 'flex',
           alignItems: 'center',

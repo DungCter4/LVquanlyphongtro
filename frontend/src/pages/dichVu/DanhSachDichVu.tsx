@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -18,7 +20,6 @@ import {
 } from 'antd';
 import {
   PlusOutlined,
-  SearchOutlined,
   EditOutlined,
   DeleteOutlined,
   AppstoreOutlined,
@@ -107,9 +108,19 @@ export const DanhSachDichVu: React.FC = () => {
     setIsModalOpen(false);
   };
 
+  const serviceSuggestions = useMemo(
+    () =>
+      services.map((s) => ({
+        value: s.tenDichVu,
+        label: s.tenDichVu,
+        subLabel: s.moTa || undefined,
+        tag: s.donViTinh,
+      })),
+    [services]
+  );
+
   const filteredData = services.filter((s) =>
-    (s.tenDichVu || '').toLowerCase().includes(searchText.toLowerCase()) ||
-    (s.moTa || '').toLowerCase().includes(searchText.toLowerCase())
+    matchesSearch(searchText, s.tenDichVu, s.moTa, s.donViTinh)
   );
 
   const columns = [
@@ -216,12 +227,11 @@ export const DanhSachDichVu: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={16}>
           <Col xs={24} md={12}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder="Tìm theo tên dịch vụ, mô tả..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={serviceSuggestions}
             />
           </Col>
         </Row>

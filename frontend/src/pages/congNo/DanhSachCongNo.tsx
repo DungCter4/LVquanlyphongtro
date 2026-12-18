@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -15,7 +17,6 @@ import {
   Alert,
 } from 'antd';
 import {
-  SearchOutlined,
   DollarOutlined,
   WarningOutlined,
   BellOutlined,
@@ -42,6 +43,18 @@ export const DanhSachCongNo: React.FC = () => {
   const [reminderText, setReminderText] = useState('');
   const [sendingReminder, setSendingReminder] = useState(false);
 
+  const debtSuggestions = useMemo(
+    () =>
+      (filterDebtOnly ? invoices.filter((i) => i.conLai > 0) : invoices).map((inv) => ({
+        value: inv.tenNguoiThue || inv.maPhong,
+        label: `${inv.tenNguoiThue} — ${inv.maHoaDon}`,
+        subLabel: `Phòng ${inv.maPhong} • Kỳ ${inv.thang}/${inv.nam}`,
+        tag: inv.maPhong,
+        searchText: `${inv.maHoaDon} ${inv.maPhong} T${inv.thang}/${inv.nam}`,
+      })),
+    [invoices, filterDebtOnly]
+  );
+
   if (role === VaiTro.NGUOI_THUE) {
     return (
       <Card style={{ borderRadius: 12, textAlign: 'center', padding: '40px 20px' }}>
@@ -61,10 +74,7 @@ export const DanhSachCongNo: React.FC = () => {
 
   // Lọc chỉ những phòng còn nợ tiền
   const filteredData = invoices.filter((inv) => {
-    const matchSearch =
-      inv.maPhong.toLowerCase().includes(searchText.toLowerCase()) ||
-      inv.tenNguoiThue.toLowerCase().includes(searchText.toLowerCase()) ||
-      inv.maHoaDon.toLowerCase().includes(searchText.toLowerCase());
+    const matchSearch = matchesSearch(searchText, inv.maPhong, inv.tenNguoiThue, inv.maHoaDon);
     const matchDebt = filterDebtOnly ? inv.conLai > 0 : true;
     return matchSearch && matchDebt;
   });
@@ -241,12 +251,11 @@ export const DanhSachCongNo: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={12}>
-            <Input
-              prefix={<SearchOutlined />}
-              placeholder="Tìm theo mã phòng, tên khách thuê..."
+            <SearchSuggestInput
+              placeholder="Tìm theo mã phòng, mã hóa đơn, tên khách thuê..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={debtSuggestions}
             />
           </Col>
           <Col xs={24} md={12}>

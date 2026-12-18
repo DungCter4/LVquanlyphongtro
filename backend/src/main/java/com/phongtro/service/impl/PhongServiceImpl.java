@@ -181,18 +181,7 @@ public class PhongServiceImpl implements PhongService {
         // BỌC LOGIC ĐỒNG BỘ TRẠNG THÁI PHÒNG <-> HỢP ĐỒNG
         boolean hasActiveContract = hopDongRepository.existsByPhongIdAndTrangThaiIn(id, ACTIVE_CONTRACT_STATUSES);
         TrangThaiPhong newStatus = request.getTrangThai() != null ? request.getTrangThai() : existing.getTrangThai();
-
-        if (hasActiveContract && newStatus != TrangThaiPhong.DANG_THUE && newStatus != TrangThaiPhong.CHO_THANH_LY) {
-            throw new BusinessException(String.format(
-                    "Phòng %s đang có hợp đồng hiệu lực! Không thể tự đổi trạng thái sang %s. Vui lòng thanh lý hoặc hủy hợp đồng trước.",
-                    existing.getMaPhong(), newStatus));
-        }
-
-        if (!hasActiveContract && newStatus == TrangThaiPhong.DANG_THUE) {
-            throw new BusinessException(String.format(
-                    "Phòng %s chưa có hợp đồng hiệu lực! Không thể tự chuyển sang ĐANG THUÊ. Vui lòng lập hợp đồng mới.",
-                    existing.getMaPhong()));
-        }
+        validateStatusTransition(existing, hasActiveContract, newStatus);
 
         // Kiểm tra sức chứa tối đa không nhỏ hơn số khách đang ở thực tế
         if (hasActiveContract && request.getSoNguoiToiDa() != null) {
@@ -221,6 +210,36 @@ public class PhongServiceImpl implements PhongService {
         if (request.getHinhAnh() != null) existing.setHinhAnh(request.getHinhAnh());
 
         return toResponse(phongRepository.save(existing), true);
+    }
+
+    @Override
+    @Transactional
+    public PhongResponse updateStatus(Long id, TrangThaiPhong newStatus) {
+        if (newStatus == null) {
+            throw new BusinessException("Vui lòng chọn trạng thái phòng hợp lệ!");
+        }
+        Phong existing = phongRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Phòng", id));
+
+        boolean hasActiveContract = hopDongRepository.existsByPhongIdAndTrangThaiIn(id, ACTIVE_CONTRACT_STATUSES);
+        validateStatusTransition(existing, hasActiveContract, newStatus);
+
+        existing.setTrangThai(newStatus);
+        return toResponse(phongRepository.save(existing), true);
+    }
+
+    private void validateStatusTransition(Phong existing, boolean hasActiveContract, TrangThaiPhong newStatus) {
+        if (hasActiveContract && newStatus != TrangThaiPhong.DANG_THUE && newStatus != TrangThaiPhong.CHO_THANH_LY) {
+            throw new BusinessException(String.format(
+                    "Phòng %s đang có hợp đồng hiệu lực! Không thể tự đổi trạng thái sang %s. Vui lòng thanh lý hoặc hủy hợp đồng trước.",
+                    existing.getMaPhong(), newStatus));
+        }
+
+        if (!hasActiveContract && newStatus == TrangThaiPhong.DANG_THUE) {
+            throw new BusinessException(String.format(
+                    "Phòng %s chưa có hợp đồng hiệu lực! Không thể tự chuyển sang ĐANG THUÊ. Vui lòng lập hợp đồng mới.",
+                    existing.getMaPhong()));
+        }
     }
 
     @Override

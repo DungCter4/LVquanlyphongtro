@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -19,7 +21,6 @@ import {
 } from 'antd';
 import {
   PlusOutlined,
-  SearchOutlined,
   EditOutlined,
   DeleteOutlined,
   LockOutlined,
@@ -92,6 +93,17 @@ export const DanhSachTaiKhoan: React.FC = () => {
       void fetchAccounts(true);
     }
   }, [realtimeVersion, lastRealtimeEvent, fetchAccounts]);
+
+  const accountSuggestions = useMemo(
+    () =>
+      accounts.map((acc) => ({
+        value: acc.hoTen || acc.email,
+        label: acc.hoTen,
+        subLabel: [acc.email, acc.soDienThoai].filter(Boolean).join(' • '),
+        tag: acc.vaiTro,
+      })),
+    [accounts]
+  );
 
   if (!canAccess) {
     return (
@@ -233,12 +245,13 @@ export const DanhSachTaiKhoan: React.FC = () => {
   };
 
   const filteredData = accounts.filter((acc) => {
-    const keyword = searchText.trim().toLowerCase();
-    const matchSearch =
-      !keyword ||
-      (acc.hoTen || '').toLowerCase().includes(keyword) ||
-      (acc.email || '').toLowerCase().includes(keyword) ||
-      (acc.soDienThoai || '').includes(keyword);
+    const matchSearch = matchesSearch(
+      searchText,
+      acc.hoTen,
+      acc.email,
+      acc.soDienThoai,
+      acc.vaiTro
+    );
     const matchRole = filterRole === 'ALL' || acc.vaiTro === filterRole;
     return matchSearch && matchRole;
   });
@@ -445,12 +458,11 @@ export const DanhSachTaiKhoan: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={14}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder="Tìm theo họ tên, email đăng nhập, số điện thoại..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={accountSuggestions}
             />
           </Col>
           <Col xs={24} md={10}>

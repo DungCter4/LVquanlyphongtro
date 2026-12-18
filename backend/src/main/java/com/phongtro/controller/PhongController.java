@@ -3,6 +3,7 @@ package com.phongtro.controller;
 import com.phongtro.dto.AddHinhAnhRequest;
 import com.phongtro.dto.PhongRequest;
 import com.phongtro.dto.PhongResponse;
+import com.phongtro.dto.UpdateTrangThaiPhongRequest;
 import com.phongtro.enums.TrangThaiPhong;
 import com.phongtro.service.PhongService;
 import jakarta.validation.Valid;
@@ -48,11 +49,19 @@ public class PhongController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
     public ResponseEntity<PhongResponse> updatePhong(
             @PathVariable Long id,
             @Valid @RequestBody PhongRequest request) {
         return ResponseEntity.ok(phongService.update(id, request));
+    }
+
+    @PatchMapping("/{id}/trang-thai")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY', 'NHAN_VIEN')")
+    public ResponseEntity<PhongResponse> updatePhongStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateTrangThaiPhongRequest request) {
+        return ResponseEntity.ok(phongService.updateStatus(id, request.getTrangThai()));
     }
 
     @DeleteMapping("/{id}")

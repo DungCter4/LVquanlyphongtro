@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -34,7 +36,6 @@ import type { MenuProps } from 'antd';
 import type { UploadFile } from 'antd/es/upload/interface';
 import {
   PlusOutlined,
-  SearchOutlined,
   PrinterOutlined,
   CheckCircleOutlined,
   DollarOutlined,
@@ -1043,14 +1044,11 @@ export const DanhSachHoaDon: React.FC = () => {
       });
     }
 
-    const kw = searchText.trim().toLowerCase();
     const filteredRows = rows.filter((r) => {
       if (filterPhongId !== 'ALL' && r.phongId !== filterPhongId) return false;
       if (
-        kw &&
-        !r.maPhong.toLowerCase().includes(kw) &&
-        !r.tenNguoiThue.toLowerCase().includes(kw) &&
-        !r.tenKhu.toLowerCase().includes(kw)
+        searchText.trim() &&
+        !matchesSearch(searchText, r.maPhong, r.tenNguoiThue, r.tenKhu)
       ) {
         return false;
       }
@@ -1068,8 +1066,19 @@ export const DanhSachHoaDon: React.FC = () => {
     };
   }, [hopDongList, phongList, sortedInvoices, matrixRange, matrixYear, filterPhongId, searchText, filterTrangThai, isTenant]);
 
+  const invoiceSuggestions = useMemo(
+    () =>
+      sortedInvoices.map((inv) => ({
+        value: inv.tenNguoiThue || inv.maHoaDon,
+        label: `${inv.maHoaDon} — ${inv.tenNguoiThue}`,
+        subLabel: `Kỳ ${inv.thang}/${inv.nam} • ${(inv.lichSuThanhToan || []).map((tt) => tt.nguoiXacNhan).filter(Boolean).join(', ')}`.replace(/ • $/, ''),
+        tag: inv.maPhong,
+        searchText: `${inv.maPhong} T${inv.thang}/${inv.nam}`,
+      })),
+    [sortedInvoices]
+  );
+
   const filteredData = useMemo(() => {
-    const keyword = searchText.trim().toLowerCase();
     return sortedInvoices.filter((inv) => {
       if (filterPhongId !== 'ALL' && inv.phongId !== filterPhongId) {
         return false;
@@ -1077,15 +1086,18 @@ export const DanhSachHoaDon: React.FC = () => {
       if (filterPeriod !== 'ALL' && toPeriodKey(inv.nam, inv.thang) !== filterPeriod) {
         return false;
       }
-      const matchCollector = (inv.lichSuThanhToan || []).some((tt) =>
-        (tt.nguoiXacNhan || '').toLowerCase().includes(keyword)
+      const collectors = (inv.lichSuThanhToan || [])
+        .map((tt) => tt.nguoiXacNhan)
+        .filter(Boolean)
+        .join(' ');
+      const matchSearch = matchesSearch(
+        searchText,
+        inv.maHoaDon,
+        inv.maPhong,
+        inv.tenNguoiThue,
+        collectors,
+        `T${inv.thang}/${inv.nam}`
       );
-      const matchSearch =
-        !keyword ||
-        inv.maHoaDon.toLowerCase().includes(keyword) ||
-        inv.maPhong.toLowerCase().includes(keyword) ||
-        inv.tenNguoiThue.toLowerCase().includes(keyword) ||
-        matchCollector;
 
       const matchStatus =
         filterTrangThai === 'ALL'
@@ -1744,16 +1756,15 @@ export const DanhSachHoaDon: React.FC = () => {
 
         <Row gutter={[12, 12]}>
           <Col xs={24} md={isTenant ? 10 : 8}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder={
                 viewMode === 'MATRIX'
                   ? 'Tìm phòng, khách đại diện...'
                   : 'Tìm mã HĐ, phòng, khách thuê, người thu...'
               }
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={invoiceSuggestions}
             />
           </Col>
           {viewMode === 'LIST' && (

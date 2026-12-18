@@ -481,6 +481,10 @@ export const phongApi = {
     const { data } = await axiosClient.put(`/phong/${id}`, payload);
     return mapPhongFromBackend(data);
   },
+  updateStatus: async (id: number, trangThai: TrangThaiPhong): Promise<PhongItem> => {
+    const { data } = await axiosClient.patch(`/phong/${id}/trang-thai`, { trangThai });
+    return mapPhongFromBackend(data);
+  },
   delete: async (id: number): Promise<void> => {
     await axiosClient.delete(`/phong/${id}`);
   },

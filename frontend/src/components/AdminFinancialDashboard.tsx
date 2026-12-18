@@ -2941,7 +2941,9 @@ export const AdminFinancialDashboard: React.FC<{
         open={detailModalOpen}
         onCancel={() => setDetailModalOpen(false)}
         footer={null}
-        width={1160}
+        width="min(1160px, 94vw)"
+        centered
+        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
         title={
           <div
             style={{
@@ -2976,7 +2978,13 @@ export const AdminFinancialDashboard: React.FC<{
                   columns={monthlyColumns}
                   dataSource={monthlyTableDesc}
                   rowKey="key"
-                  pagination={{ pageSize: 8 }}
+                  pagination={{
+                    defaultPageSize: 5,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['5', '8', '10', '20'],
+                    size: 'small',
+                    showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} kỳ`,
+                  }}
                   scroll={{ x: 'max-content' }}
                   size="small"
                   summary={(pageData) => {
@@ -3047,7 +3055,13 @@ export const AdminFinancialDashboard: React.FC<{
                   columns={roomColumns}
                   dataSource={roomComparisonRows}
                   rowKey="key"
-                  pagination={{ pageSize: 10 }}
+                  pagination={{
+                    defaultPageSize: 5,
+                    showSizeChanger: true,
+                    pageSizeOptions: ['5', '8', '10', '20'],
+                    size: 'small',
+                    showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} phòng`,
+                  }}
                   scroll={{ x: 'max-content' }}
                   size="small"
                 />

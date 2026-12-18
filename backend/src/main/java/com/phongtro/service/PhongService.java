@@ -15,6 +15,7 @@ public interface PhongService {
     PhongResponse getById(Long id);
     PhongResponse create(PhongRequest request);
     PhongResponse update(Long id, PhongRequest request);
+    PhongResponse updateStatus(Long id, TrangThaiPhong trangThai);
     void delete(Long id);
 
     // Quản lý nhiều hình ảnh từng phòng (ADMIN & QUAN_LY)

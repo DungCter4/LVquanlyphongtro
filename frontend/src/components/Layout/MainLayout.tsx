@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Layout,
   Menu,
@@ -121,8 +122,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const location = useLocation();
 
   const quickSearchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
+    if (!searchQuery.trim()) {
       return { rooms: [], tenants: [], contracts: [], invoices: [], total: 0 };
     }
     const isTenant = role === VaiTro.NGUOI_THUE;
@@ -142,40 +142,26 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
       : hoaDonList;
 
     const rooms = roomsPool
-      .filter(
-        (p) =>
-          p.maPhong.toLowerCase().includes(q) ||
-          (p.tenPhong || '').toLowerCase().includes(q) ||
-          (p.tenKhu || '').toLowerCase().includes(q) ||
-          (p.nguoiDaiDienTen || '').toLowerCase().includes(q)
+      .filter((p) =>
+        matchesSearch(searchQuery, p.maPhong, p.tenPhong, p.tenKhu, p.nguoiDaiDienTen)
       )
       .slice(0, 4);
 
     const tenants = tenantsPool
-      .filter(
-        (nt) =>
-          nt.hoTen.toLowerCase().includes(q) ||
-          (nt.soDienThoai || '').toLowerCase().includes(q) ||
-          (nt.cccd || '').toLowerCase().includes(q) ||
-          (nt.maPhong || '').toLowerCase().includes(q)
+      .filter((nt) =>
+        matchesSearch(searchQuery, nt.hoTen, nt.soDienThoai, nt.cccd, nt.email, nt.maPhong)
       )
       .slice(0, 4);
 
     const contracts = contractsPool
-      .filter(
-        (hd) =>
-          hd.maHopDong.toLowerCase().includes(q) ||
-          hd.maPhong.toLowerCase().includes(q) ||
-          (hd.tenNguoiDaiDien || '').toLowerCase().includes(q)
+      .filter((hd) =>
+        matchesSearch(searchQuery, hd.maHopDong, hd.maPhong, hd.tenNguoiDaiDien)
       )
       .slice(0, 4);
 
     const invoices = invoicesPool
-      .filter(
-        (inv) =>
-          inv.maHoaDon.toLowerCase().includes(q) ||
-          inv.maPhong.toLowerCase().includes(q) ||
-          (inv.tenNguoiThue || '').toLowerCase().includes(q)
+      .filter((inv) =>
+        matchesSearch(searchQuery, inv.maHoaDon, inv.maPhong, inv.tenNguoiThue)
       )
       .slice(0, 4);
 
@@ -893,7 +879,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             left: 0,
             top: 0,
             bottom: 0,
-            zIndex: 1001,
+            zIndex: 100,
             borderRight: '1px solid #e2e8f0',
             boxShadow: '2px 0 8px 0 rgba(15, 23, 42, 0.04)',
             background: '#ffffff',
@@ -928,7 +914,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             right: 0,
             left: siderWidth,
             height: 64,
-            zIndex: 1000,
+            zIndex: 99,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

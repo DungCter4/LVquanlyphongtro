@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Button,
   Card,
@@ -27,7 +29,6 @@ import {
   FileTextOutlined,
   PhoneOutlined,
   ReloadOutlined,
-  SearchOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { dangKyThueApi, DangKyThueItem } from '../../api/services';
@@ -106,8 +107,19 @@ export const DanhSachDangKyThue: React.FC = () => {
     };
   }, [list]);
 
+  const bookingSuggestions = useMemo(
+    () =>
+      list.map((item) => ({
+        value: item.hoTen,
+        label: item.hoTen,
+        subLabel: [item.soDienThoai, item.email].filter(Boolean).join(' • '),
+        tag: item.maPhong,
+        searchText: [item.maPhong, item.tenKhu, item.ghiChu].filter(Boolean).join(' '),
+      })),
+    [list]
+  );
+
   const filteredList = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
     return list.filter((item) => {
       const matchTab =
         activeTab === 'ALL'
@@ -117,12 +129,15 @@ export const DanhSachDangKyThue: React.FC = () => {
               item.trangThai === TrangThaiDangKy.DA_XAC_NHAN ||
               item.trangThai === TrangThaiDangKy.DA_COC
             : item.trangThai === activeTab;
-      const matchSearch =
-        !q ||
-        item.maPhong.toLowerCase().includes(q) ||
-        item.hoTen.toLowerCase().includes(q) ||
-        item.soDienThoai.toLowerCase().includes(q) ||
-        (item.email || '').toLowerCase().includes(q);
+      const matchSearch = matchesSearch(
+        searchText,
+        item.maPhong,
+        item.tenKhu,
+        item.hoTen,
+        item.soDienThoai,
+        item.email,
+        item.ghiChu
+      );
       return matchTab && matchSearch;
     });
   }, [list, activeTab, searchText]);
@@ -461,12 +476,11 @@ export const DanhSachDangKyThue: React.FC = () => {
               { key: 'ALL', label: `Tất cả (${counts.all})` },
             ]}
           />
-          <Input
-            prefix={<SearchOutlined />}
+          <SearchSuggestInput
             placeholder="Tìm mã phòng, tên khách, SĐT..."
             value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            allowClear
+            onChange={setSearchText}
+            suggestions={bookingSuggestions}
             style={{ width: 260 }}
           />
         </div>

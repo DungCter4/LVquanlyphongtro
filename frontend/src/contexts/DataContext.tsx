@@ -109,6 +109,7 @@ interface DataContextType {
   // Nghiệp vụ Phòng
   addPhong: (phong: Omit<PhongItem, 'id'>) => Promise<ActionResult>;
   updatePhong: (phong: PhongItem) => Promise<ActionResult>;
+  updatePhongStatus: (phongId: number, trangThai: TrangThaiPhong) => Promise<ActionResult>;
   deletePhong: (phongId: number) => Promise<ActionResult>;
 
   // Nghiệp vụ Hóa đơn & Công nợ
@@ -637,6 +638,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const updatePhongStatus = async (phongId: number, trangThai: TrangThaiPhong): Promise<ActionResult> => {
+    try {
+      await phongApi.updateStatus(phongId, trangThai);
+      await refreshAllData();
+      return { success: true };
+    } catch (err) {
+      return { success: false, message: extractApiErrorMessage(err) };
+    }
+  };
+
   const deletePhong = async (phongId: number): Promise<ActionResult> => {
     try {
       await phongApi.delete(phongId);
@@ -956,6 +967,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getAvailableRoomsForContract,
         addPhong,
         updatePhong,
+        updatePhongStatus,
         deletePhong,
         createHoaDon,
         capNhatDienNuocHoaDon,

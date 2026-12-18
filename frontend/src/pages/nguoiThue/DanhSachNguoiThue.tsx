@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -21,7 +23,6 @@ import {
 } from 'antd';
 import {
   PlusOutlined,
-  SearchOutlined,
   EditOutlined,
   DeleteOutlined,
   KeyOutlined,
@@ -106,6 +107,18 @@ export const DanhSachNguoiThue: React.FC = () => {
   const capTaiKhoan = Form.useWatch('capTaiKhoan', form);
   const watchedPhongId = Form.useWatch('phongId', form) as number | undefined;
   const watchedLaDaiDien = Form.useWatch('laNguoiDaiDien', form) as boolean | undefined;
+
+  const tenantSuggestions = useMemo(
+    () =>
+      tenantList.map((t) => ({
+        value: t.hoTen,
+        label: t.hoTen,
+        subLabel: [t.soDienThoai, t.cccd, t.email].filter(Boolean).join(' • '),
+        tag: t.maPhong || t.maPhongCuGanNhat || undefined,
+        searchText: [t.email, t.maPhong, t.maPhongCuGanNhat].filter(Boolean).join(' '),
+      })),
+    [tenantList]
+  );
 
   const handleOpenAdd = () => {
     setEditingTenant(null);
@@ -223,14 +236,15 @@ export const DanhSachNguoiThue: React.FC = () => {
           ? cat === 'DANG_THUE' || cat === 'KHACH_MOI'
           : cat === activeTab;
 
-      const q = searchText.trim().toLowerCase();
-      const matchSearch =
-        !q ||
-        (t.hoTen || '').toLowerCase().includes(q) ||
-        (t.cccd || '').toLowerCase().includes(q) ||
-        (t.soDienThoai || '').toLowerCase().includes(q) ||
-        (t.maPhong || '').toLowerCase().includes(q) ||
-        (t.maPhongCuGanNhat || '').toLowerCase().includes(q);
+      const matchSearch = matchesSearch(
+        searchText,
+        t.hoTen,
+        t.cccd,
+        t.soDienThoai,
+        t.email,
+        t.maPhong,
+        t.maPhongCuGanNhat
+      );
 
       const matchPhong =
         filterPhong === 'ALL' ||
@@ -543,12 +557,11 @@ export const DanhSachNguoiThue: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={9}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder="Tìm theo họ tên, CCCD, SĐT, mã phòng..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={tenantSuggestions}
             />
           </Col>
           <Col xs={24} sm={8} md={5}>

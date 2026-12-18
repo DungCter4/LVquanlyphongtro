@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { SearchSuggestInput } from '../../components/SearchSuggestInput';
+import { matchesSearch } from '../../utils/vietnameseSearch';
 import {
   Table,
   Button,
@@ -20,7 +22,6 @@ import {
 } from 'antd';
 import {
   PlusOutlined,
-  SearchOutlined,
   ToolOutlined,
   CheckCircleOutlined,
   ClockCircleOutlined,
@@ -281,6 +282,18 @@ export const DanhSachYeuCau: React.FC = () => {
     }
   };
 
+  const repairSuggestions = useMemo(
+    () =>
+      requests.map((r) => ({
+        value: r.tieuDe || r.maYeuCau,
+        label: `${r.maYeuCau} — ${r.tieuDe}`,
+        subLabel: [r.tenThietBi, r.nguoiGui].filter(Boolean).join(' • '),
+        tag: r.maPhong,
+        searchText: `${r.maPhong} ${r.tenThietBi || ''} ${r.nguoiGui || ''}`,
+      })),
+    [requests]
+  );
+
   const filteredData = requests
     .filter((r) => {
       // Nếu là khách thuê, chỉ hiển thị yêu cầu sửa chữa phòng của mình (chưa thuê phòng -> trống)
@@ -294,11 +307,14 @@ export const DanhSachYeuCau: React.FC = () => {
         );
       }
 
-      const matchSearch =
-        r.maYeuCau.toLowerCase().includes(searchText.toLowerCase()) ||
-        r.maPhong.toLowerCase().includes(searchText.toLowerCase()) ||
-        r.tieuDe.toLowerCase().includes(searchText.toLowerCase()) ||
-        r.nguoiGui.toLowerCase().includes(searchText.toLowerCase());
+      const matchSearch = matchesSearch(
+        searchText,
+        r.maYeuCau,
+        r.maPhong,
+        r.tieuDe,
+        r.nguoiGui,
+        r.tenThietBi
+      );
       const matchStatus = filterStatus === 'ALL' || normalizeRepairStatus(r.trangThai) === filterStatus;
       return matchSearch && matchStatus;
     })
@@ -546,12 +562,11 @@ export const DanhSachYeuCau: React.FC = () => {
       <Card style={{ marginBottom: 20, borderRadius: 12 }}>
         <Row gutter={[16, 16]}>
           <Col xs={24} md={12}>
-            <Input
-              prefix={<SearchOutlined />}
+            <SearchSuggestInput
               placeholder="Tìm theo mã sự cố, phòng, nội dung..."
               value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              allowClear
+              onChange={setSearchText}
+              suggestions={repairSuggestions}
             />
           </Col>
           <Col xs={24} md={12}>
