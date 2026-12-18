@@ -82,12 +82,12 @@ Hệ thống dùng xác thực **JWT** (không lưu session server) và kiểm t
 - **Tỷ lệ lấp đầy (%):** `ROUND((Số phòng ĐANG THUÊ / Tổng số phòng) × 100, 1)` (ví dụ: 4 phòng đang thuê / 10 phòng = `40%`).
 - **Tỷ lệ thu hồi (%):** `(Tổng tiền đã thực thu / Tổng tiền phát sinh trên hóa đơn) × 100`.
 - **Cơ cấu khoản thu (%):** Tỷ trọng từng loại tiền (*Phòng, Điện, Nước, Dịch vụ, Sửa chữa khách chịu*) chia cho tổng giá trị hóa đơn.
-- **Nút `Quét tự động`:** Cho phép Chủ trọ/Admin kích hoạt tay ngay lập tức chu trình tự động hóa (tương đương tác vụ ngầm) và hiện hộp kết quả 5 chỉ số:
+- **Nút `Quét tự động`:** Cho phép Chủ trọ/Admin kích hoạt tay ngay lập tức chu trình tự động hóa (tương đương tác vụ ngầm) và hiện hộp kết quả:
   1. Nhắc trước hạn thanh toán (≤ 5 ngày)
   2. Hóa đơn tự động lập mới
   3. Hóa đơn chuyển Quá hạn
-  4. Hợp đồng chuyển Sắp hết hạn (≤ 30 ngày)
-  5. Hợp đồng chuyển Đã hết hạn & tổng số thông báo đã phát hành.
+  4. Hợp đồng chuyển Sắp hết hạn (≤ 30 ngày) & Đã hết hạn
+  5. Phiếu đặt cọc sắp hết hạn (≤ 2 ngày), cọc quá hạn (1–3 ngày), cọc tự động hủy mất cọc (> 3 ngày) & tổng số thông báo đã phát hành.
 
 ---
 
@@ -128,11 +128,26 @@ Phòng gồm 6 trạng thái: `TRONG` (Trống), `DA_DAT` (Đã đặt cọc), `
 - **Số người dự kiến ở:** Bắt buộc `>= 1` và `<= soNguoiToiDa` của phòng.
 - **Hồ sơ khách tự động:** Khi gửi đơn công khai, hệ thống tìm khách có sẵn theo tài khoản đăng nhập / SĐT / Email / CCCD; nếu chưa có thì tự tạo hồ sơ `NguoiThue` trạng thái `MOI_TAO`.
 
-### 3.2. Quy tắc đặt cọc giữ chỗ (`DA_COC`) & Lịch hẹn
+### 3.2. Quy tắc đặt cọc giữ chỗ (`DA_COC`), Thời hạn giữ cọc & Xử lý khi khách không nhận phòng
 - **Chống đặt cọc trùng phòng:** Mỗi phòng tại một thời điểm **chỉ được phép có tối đa 1 đơn ở trạng thái `DA_COC`**, và phòng không được đang `DANG_THUE`, `DANG_SUA_CHUA`, hoặc `NGUNG_SU_DUNG`.
+- **Thời hạn giữ cọc (`ngayDatCoc`, `hanGiuCoc`):**
+  - Mặc định **`7 ngày`** kể từ ngày nhận cọc (hoặc tự lấy theo `ngayDuKienNhan` nếu ngày dự kiến hợp lệ từ hôm nay đến tối đa 30 ngày).
+  - Trong Modal **Nhận cọc**, Chủ trọ/Nhân viên có thể chỉnh linh hoạt nhưng **không nhỏ hơn hôm nay** và **tối đa `30 ngày`**.
+  - **Gia hạn cọc (`PATCH /api/dang-ky-thue/{id}/gia-han-coc`):** Chỉ **`ADMIN`** hoặc **`QUAN_LY`** có quyền gia hạn `hanGiuCocMoi > hanGiuCoc cũ` (và `>= hôm nay`, tối đa **`60 ngày`** từ hôm nay), kèm gửi thông báo Chuông + Gmail cho khách.
+- **Quy tắc xử lý khi quá hạn không nhận phòng (Phương án B — tự động hủy mất cọc sau 3 ngày ân hạn):**
+  - **Trước hạn `1–2 ngày`:** Hệ thống tự động gửi thông báo nhắc sắp hết hạn giữ cọc (`COC_SAP_HET_HAN`) qua Chuông Web + Gmail cho khách và cảnh báo Quản lý.
+  - **Quá hạn `1–3 ngày`:** Hệ thống gửi cảnh báo hằng ngày (`COC_QUA_HAN`) cho cả Quản lý & Khách thuê, đồng thời giữ phòng ở `DA_DAT` để Chủ trọ có thể chủ động **Gia hạn cọc** hoặc **Xử lý cọc / Hủy**.
+  - **Quá hạn `> 3 ngày` không lập hợp đồng và không gia hạn:** Hệ thống **tự động hủy đơn** (`trangThai = DA_HUY`), đánh dấu **`xuLyCoc = MAT_COC`** (`soTienMatCoc = tienCoc`, `soTienHoanCoc = 0`), trả phòng từ **`DA_DAT` → `TRONG`**, và gửi thông báo **`COC_TU_DONG_HUY`** (Web + Gmail).
+- **Xử lý thủ công khi hủy phiếu đã đặt cọc (`DA_COC` → `DA_HUY`):**
+  - **Phân quyền:** Chỉ **`ADMIN`** hoặc **`QUAN_LY`** được quyền hủy/quyết toán phiếu đang `DA_COC` (**Nhân viên bị chặn `403`**; Nhân viên vẫn được xác nhận lịch, nhận cọc và hủy đơn chưa cọc).
+  - **3 phương án xử lý tiền cọc (`xuLyCoc`):**
+    1. `MAT_COC` (mặc định): Tịch thu 100% tiền cọc (`soTienMatCoc = tienCoc`, `soTienHoanCoc = 0`).
+    2. `HOAN_COC`: Hoàn 100% tiền cọc (`soTienHoanCoc = tienCoc`, `soTienMatCoc = 0`).
+    3. `HOAN_MOT_PHAN`: Nhập số tiền hoàn `0 < soTienHoanCoc < tienCoc`, phần còn lại ghi nhận `soTienMatCoc = tienCoc - soTienHoanCoc`.
+  - **Thống kê tách bạch:** Tổng tiền **Mất cọc** và **Hoàn cọc** hiển thị ngay trên thẻ thống kê của trang `/dang-ky-thue`, **không cộng trộn** vào 5 khoản thu hóa đơn trên Dashboard Tài chính.
 - **Đồng bộ trạng thái phòng:**
   - Khi duyệt đơn sang `DA_COC` trên phòng `TRONG` → phòng tự chuyển sang **`DA_DAT`**.
-  - Khi bấm **Hủy** (`DA_HUY`) hoặc lùi lại `DA_XAC_NHAN` (và phòng không còn đơn `DA_COC` khác) → phòng `DA_DAT` tự trả về **`TRONG`**.
+  - Khi hủy (`DA_HUY`), tự động hủy quá hạn, hoặc lùi lại `DA_XAC_NHAN` (và phòng không còn đơn `DA_COC` khác) → phòng `DA_DAT` tự trả về **`TRONG`**.
 - **Đơn đã lập hợp đồng (`DA_LAP_HOP_DONG`):** Bị khóa cứng, không cho phép thay đổi trạng thái ngược lại.
 
 ### 3.3. Quy tắc gửi Gmail khi xác nhận lịch
@@ -270,10 +285,17 @@ Hệ thống hỗ trợ 3 đơn vị tính (**đã loại bỏ** đơn vị `The
 2. **Chuyển khoản VietQR (gửi ảnh biên lai để duyệt):** Tối thiểu **`1.000 đ`**, quét mã QR theo STK MB Bank cấu hình, **bắt buộc đính kèm ảnh biên lai** (`.jpg/.png/.webp/.gif`, tối đa `5MB`). Phiếu mới có trạng thái `CHO_XAC_NHAN` (**chưa trừ nợ**); Chủ trọ/NV kiểm tra biến động số dư rồi bấm **Duyệt** mới gạch nợ (hoặc **Từ chối** kèm lý do bắt buộc → báo Web + Gmail cho khách).
 3. **Thu tiền trực tiếp (Chủ trọ / Nhân viên):** Tiền mặt hoặc Chuyển khoản, tối thiểu **`1.000 đ`**, **chặn thu lố** vượt quá số tiền còn nợ (`conLai`).
 
+- **Quy tắc chia đợt khi đóng tiền trọ thiếu (Tối đa 2 đợt cố định — áp dụng đồng bộ cả 3 kênh VNPay, VietQR, Thu tiền trực tiếp):**
+  - Khách vẫn có thể **đóng đủ 100% ngay Đợt 1**.
+  - Nếu đóng thiếu, mỗi hóa đơn **chỉ được chia tối đa 2 đợt** (`Đợt 1/2` và `Đợt 2/2`):
+    1. **Đợt 1/2:** Được nhập số tiền tùy khả năng nhưng **bắt buộc tối thiểu `20%` tổng hóa đơn** (làm tròn xuống bội số `1.000 đ`, không thấp hơn sàn kỹ thuật `10.000 đ` VNPay / `1.000 đ` VietQR & Tiền mặt) để tránh đóng tượng trưng lặt vặt.
+    2. **Đợt 2/2 (Đợt cuối):** **Khóa cứng số tiền = `100%` số tiền còn nợ (`conLai`)**, bắt buộc tất toán dứt điểm, không được phép chia nhỏ thêm.
+  - **Chống lách luật & Bảo vệ giao dịch lỗi:** Các lượt mở VNPay bỏ dở (`CHO_THANH_TOAN` / `THAT_BAI`) hoặc biên lai VietQR bị từ chối (`TU_CHOI`) **không bị mất lượt đợt**; biên lai VietQR đang chờ duyệt (`CHO_XAC_NHAN`) được tính vào tổng 2 đợt để chống gửi nhiều phiếu chờ cùng lúc.
+
 - **Quy tắc hiển thị Lịch sử thanh toán (trong Modal Chi tiết & Popover & Bản in A4):**
-  - **Ẩn hoàn toàn** các lượt mở VNPay bỏ dở / hết hạn (`CHO_THANH_TOAN`, `THAT_BAI`) khỏi bảng thanh toán và bộ đếm số lần đóng. *(Biên lai VietQR chờ duyệt hoặc bị từ chối tách riêng ở hộp cảnh báo nhỏ bên dưới).*
-  - Chỉ đánh số xuôi **`Lần 1` → `Lần 2`...** theo thời gian thực cho các giao dịch **`THANH_CONG`**.
-  - Hiển thị hộp tóm tắt rõ ràng: **Trả cho** `Tiền phòng & dịch vụ Tháng X/YYYY`, **Chia làm N lần** và số tiền mỗi lần; cột Phương thức chỉ ghi tóm tắt ngắn (**`VNPay`**, **`Tiền mặt`**, **`VietQR`**, **`Chuyển khoản`**), bỏ các chuỗi mã kỹ thuật dài dòng.
+  - **Ẩn hoàn toàn** các lượt mở VNPay bỏ dở / hết hạn (`CHO_THANH_TOAN`, `THAT_BAI`) khỏi bảng thanh toán và bộ đếm số đợt đóng. *(Biên lai VietQR chờ duyệt hoặc bị từ chối tách riêng ở hộp cảnh báo nhỏ bên dưới).*
+  - Đánh số xuôi rõ ràng **`Đợt 1/2` → `Đợt 2/2`** theo thời gian thực cho các giao dịch **`THANH_CONG`**.
+  - Hiển thị hộp tóm tắt rõ ràng: **Trả cho** `Tiền phòng & dịch vụ Tháng X/YYYY`, tiến độ **Đợt 1/2 / Đợt 2/2** và số tiền mỗi đợt; cột Phương thức chỉ ghi tóm tắt ngắn (**`VNPay`**, **`Tiền mặt`**, **`VietQR`**, **`Chuyển khoản`**), bỏ các chuỗi mã kỹ thuật dài dòng.
 
 ### 8.4. Quy tắc Quá hạn & Hủy hóa đơn
 - **Hiển thị `Quá hạn X ngày`:** Mọi hóa đơn chưa hủy, còn nợ (`conLai > 0`) và hôm nay đã vượt sau `hanThanhToan` đều tự tính `soNgayQuaHan` và hiển thị nhãn **`Quá hạn X ngày`** đồng bộ tại: Cột Trạng thái, Cột Hóa đơn/Kỳ, Ma trận Phòng × Tháng, Banner cảnh báo, Modal Chi tiết, Modal Thu tiền và Bản in A4.
@@ -346,7 +368,8 @@ Quy trình chỉ giữ **4 trạng thái**:
 | **3** | Hợp đồng hiệu lực đã tới hoặc qua `payDay` của tháng hiện tại (`today.day >= payDay`) & chưa có hóa đơn kỳ này | **Tự động lập hóa đơn** tháng với `hanThanhToan = đúng ngày đóng tiền tháng đó` *(ngoại lệ HĐ mới ký sau `payDay` trong tháng đầu thì lấy `ngayBatDau`)*; gửi **`HOA_DON_MOI`** (Web + Gmail). Chạy **TRƯỚC Bước 4** để bật máy trễ vẫn tạo & chuyển quá hạn ngay. | Chặn trùng bằng `existsByHopDongIdAndThangAndNam` |
 | **4** | Hóa đơn chưa hủy còn nợ (`conLai > 0`) & tới/qua `hanThanhToan` | • **Đúng hạn (`hanThanhToan == hôm nay`):** Gửi **`HOA_DON_DEN_HAN`** (nếu hôm nay chưa gửi `HOA_DON_MOI`).<br>• **Quá hạn (`hanThanhToan < hôm nay`):** Chuyển `CHUA_THANH_TOAN` / `THANH_TOAN_MOT_PHAN` → **`QUA_HAN`**; gửi **`HOA_DON_QUA_HAN`** qua Web + Gmail ghi rõ **`Quá hạn X ngày`** và số tiền nợ/thiếu. | • Gửi **1 lần ngay khi vừa quá hạn**.<br>• Nếu **chưa đóng đồng nào (`daTra == 0`)**: nhắc lại **mỗi 5 ngày**.<br>• Nếu **đã đóng 1 phần (`daTra > 0`)**: nhắc phần còn thiếu **sau 15 ngày** kể từ lần đóng cuối / lần nhắc trước. |
 | **5** | Có hợp đồng hiệu lực bị **sót lập hóa đơn** trong 6 tháng gần nhất hoặc còn **hóa đơn nợ / quá hạn** | Gửi cảnh báo **`CANH_BAO_THU_TIEN`** về Chuông Admin & Quản lý (ghi rõ từng phòng sót tháng nào, nợ bao nhiêu, `Quá hạn X ngày`) | Tối đa **1 lần / ngày** |
-| **6** | Có phát sinh thay đổi trong lượt quét (`> 0`) | Gửi báo cáo tổng hợp **`HE_THONG_TU_DONG`** cho Admin & Quản lý | Theo lượt có biến động |
+| **6** | Phiếu đặt cọc `DA_COC` có `hanGiuCoc` sắp hết hạn hoặc quá hạn (Phương án B) | • **Còn 1–2 ngày:** Gửi nhắc **`COC_SAP_HET_HAN`** (Khách Web+Gmail + Quản lý).<br>• **Quá hạn 1–3 ngày:** Cảnh báo hằng ngày **`COC_QUA_HAN`** (Khách + Quản lý), giữ phòng `DA_DAT` để gia hạn/xử lý.<br>• **Quá hạn > 3 ngày:** **Tự động hủy** (`DA_HUY`), gán **`MAT_COC`**, trả phòng `DA_DAT → TRONG` và gửi **`COC_TU_DONG_HUY`** (Khách + Quản lý). | Sắp hết hạn: 1 lần / 2 ngày.<br>Quá hạn 1–3 ngày: 1 lần / ngày.<br>Quá hạn > 3 ngày: chạy 1 lần rồi đổi sang `DA_HUY`. |
+| **7** | Có phát sinh thay đổi trong lượt quét (`> 0`) | Gửi báo cáo tổng hợp **`HE_THONG_TU_DONG`** cho Admin & Quản lý | Theo lượt có biến động |
 
 ---
 

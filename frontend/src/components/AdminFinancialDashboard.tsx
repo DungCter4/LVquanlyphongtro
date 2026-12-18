@@ -399,6 +399,9 @@ export const AdminFinancialDashboard: React.FC<{
             <div>• Hóa đơn chuyển Quá hạn: <strong>{res.overdueInvoicesUpdated}</strong></div>
             <div>• Hợp đồng chuyển Sắp hết hạn (≤ 30 ngày): <strong>{res.expiringContractsUpdated}</strong></div>
             <div>• Hợp đồng chuyển Đã hết hạn: <strong>{res.expiredContractsUpdated}</strong></div>
+            <div>• Cọc sắp hết hạn (≤ 2 ngày): <strong>{res.expiringDepositsCount ?? 0}</strong></div>
+            <div>• Cọc quá hạn (1–3 ngày): <strong>{res.overdueDepositsCount ?? 0}</strong></div>
+            <div>• Cọc tự động hủy (mất cọc &gt; 3 ngày): <strong>{res.autoForfeitedDepositsCount ?? 0}</strong></div>
             <div>• Thông báo nhắc nhở đã phát hành: <strong>{res.notificationsSent}</strong></div>
             <div style={{ marginTop: 8, color: '#059669' }}>{res.message}</div>
           </div>

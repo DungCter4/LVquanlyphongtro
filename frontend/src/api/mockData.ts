@@ -690,6 +690,10 @@ export interface HoaDonItem {
   soNgayQuaHan?: number;
   ngayTao: string;
   soPhieuChoDuyet?: number;
+  soDotDaThanhToan?: number;
+  soDotToiDa?: number;
+  soDotConLai?: number;
+  soTienToiThieuDot1?: number;
   chiTiet: ChiTietKhoanThu[];
   lichSuThanhToan?: LichSuThanhToanItem[];
   ghiChu?: string;

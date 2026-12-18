@@ -675,6 +675,14 @@ export const XemPhong: React.FC = () => {
               <Input.TextArea rows={3} placeholder="VD: Mình muốn qua xem phòng lúc 17h30 chiều mai..." />
             </Form.Item>
 
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 14, borderRadius: 10, fontSize: 12 }}
+              message="Quy định giữ chỗ sau khi đặt cọc"
+              description="Khi bạn chốt cọc giữ phòng, thời hạn giữ cọc mặc định là 7 ngày (hoặc theo ngày dự kiến nhận phòng đã thỏa thuận, tối đa 30 ngày). Nếu quá hạn giữ cọc hơn 3 ngày không đến ký hợp đồng hoặc không liên hệ gia hạn, hệ thống sẽ tự động hủy giữ phòng và không hoàn lại tiền cọc."
+            />
+
             <div style={{ textAlign: 'right', marginTop: 10 }}>
               <Space>
                 <Button onClick={() => setBookingRoom(null)}>Hủy</Button>

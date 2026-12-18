@@ -40,6 +40,10 @@ public class HoaDonResponse {
     private LocalDateTime ngayTao;
     private String ghiChu;
     private long soPhieuChoDuyet;
+    private int soDotDaThanhToan;
+    private int soDotToiDa;
+    private int soDotConLai;
+    private BigDecimal soTienToiThieuDot1;
     private List<ChiTietHoaDonDTO> chiTiet;
     private List<ThanhToanResponse> lichSuThanhToan;
 }

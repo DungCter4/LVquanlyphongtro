@@ -59,6 +59,9 @@ public class SystemAutomationScheduler {
             if (result.getUpcomingRemindersSent() > 0
                     || result.getAutoInvoicesCreated() > 0
                     || result.getOverdueInvoicesUpdated() > 0
+                    || result.getExpiringDepositsCount() > 0
+                    || result.getOverdueDepositsCount() > 0
+                    || result.getAutoForfeitedDepositsCount() > 0
                     || result.getNotificationsSent() > 0) {
                 log.info("[SCHEDULER-HOURLY] {}", result.getMessage());
                 notifyClientsIfChanged(result);
@@ -75,6 +78,9 @@ public class SystemAutomationScheduler {
         boolean hasChanges = result.getUpcomingRemindersSent() > 0
                 || result.getAutoInvoicesCreated() > 0
                 || result.getOverdueInvoicesUpdated() > 0
+                || result.getExpiringDepositsCount() > 0
+                || result.getOverdueDepositsCount() > 0
+                || result.getAutoForfeitedDepositsCount() > 0
                 || result.getNotificationsSent() > 0;
         if (!hasChanges) {
             return;

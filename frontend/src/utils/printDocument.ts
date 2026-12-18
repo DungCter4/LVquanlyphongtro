@@ -296,18 +296,26 @@ export function printInvoiceA4(
     return tt.phuongThuc === 'CHUYEN_KHOAN' ? 'Chuyển khoản' : 'Tiền mặt';
   };
 
+  const maxDot = invoice.soDotToiDa || 2;
+  const installmentSummaryText =
+    confirmedPayments.length >= maxDot
+      ? `Chia làm ${confirmedPayments.length}/${maxDot} đợt`
+      : invoice.conLai <= 0
+        ? `Đóng đủ trong 1 đợt`
+        : `Đã đóng Đợt ${confirmedPayments.length}/${maxDot} — Đợt cuối phải đóng đủ 100% còn lại`;
+
   const paymentHistorySection =
     confirmedPayments.length > 0
       ? `
       <div class="sans" style="margin-bottom:14px;">
         <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:6px;">
           LỊCH SỬ THANH TOÁN — TIỀN PHÒNG THÁNG ${escapeHtml(String(invoice.thang).padStart(2, '0'))}/${escapeHtml(invoice.nam)}
-          <span style="font-weight:500;color:#475569;">(Chia làm ${confirmedPayments.length} lần)</span>
+          <span style="font-weight:500;color:#475569;">(${escapeHtml(installmentSummaryText)})</span>
         </div>
         <table class="a4-table" style="margin-bottom:0;">
           <thead>
             <tr>
-              <th style="text-align:center;width:62px;">Lần</th>
+              <th style="text-align:center;width:72px;">Đợt</th>
               <th style="text-align:left;">Kỳ thanh toán</th>
               <th style="text-align:center;width:110px;">Phương thức</th>
               <th style="text-align:left;width:130px;">Thời gian</th>
@@ -319,7 +327,7 @@ export function printInvoiceA4(
               .map(
                 (tt, idx) => `
               <tr>
-                <td style="text-align:center;">Lần ${idx + 1}</td>
+                <td style="text-align:center;">Đợt ${idx + 1}/${maxDot}</td>
                 <td>Tiền phòng Tháng ${escapeHtml(String(invoice.thang).padStart(2, '0'))}/${escapeHtml(invoice.nam)}</td>
                 <td style="text-align:center;">${escapeHtml(paymentMethodShort(tt))}</td>
                 <td>${escapeHtml(tt.ngayThanhToan ? tt.ngayThanhToan.replace('T', ' ').slice(0, 16) : '-')}</td>

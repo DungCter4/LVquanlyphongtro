@@ -40,6 +40,74 @@ public class HoaDonServiceImpl implements HoaDonService {
 
     private static final BigDecimal DEFAULT_GIA_DIEN = BigDecimal.valueOf(3500);
     private static final BigDecimal DEFAULT_GIA_NUOC = BigDecimal.valueOf(20000);
+    public static final int MAX_PAYMENT_INSTALLMENTS = 2;
+    public static final int MIN_FIRST_INSTALLMENT_PERCENT = 20;
+
+    public static BigDecimal computeMinFirstInstallment(BigDecimal tongTien, BigDecimal technicalMin) {
+        BigDecimal floor = (technicalMin != null && technicalMin.compareTo(BigDecimal.ZERO) > 0)
+                ? technicalMin
+                : BigDecimal.valueOf(1000);
+        if (tongTien == null || tongTien.compareTo(BigDecimal.ZERO) <= 0) {
+            return floor;
+        }
+        // 20% tổng hóa đơn, làm tròn xuống bội số 1.000 đ cho số đẹp
+        BigDecimal rawPercent = tongTien.multiply(BigDecimal.valueOf(MIN_FIRST_INSTALLMENT_PERCENT))
+                .divide(BigDecimal.valueOf(100), 0, java.math.RoundingMode.DOWN);
+        BigDecimal rounded = rawPercent.divide(BigDecimal.valueOf(1000), 0, java.math.RoundingMode.DOWN)
+                .multiply(BigDecimal.valueOf(1000));
+        BigDecimal effective = rounded.compareTo(floor) > 0 ? rounded : floor;
+        return effective.compareTo(tongTien) > 0 ? tongTien : effective;
+    }
+
+    public static void validateInstallmentPolicy(
+            HoaDon hoaDon,
+            BigDecimal soTien,
+            BigDecimal conLai,
+            long confirmedCount,
+            long pendingCount,
+            BigDecimal pendingAmount,
+            BigDecimal technicalMin) {
+        BigDecimal safePending = pendingAmount != null ? pendingAmount : BigDecimal.ZERO;
+        long usedSlots = confirmedCount + pendingCount;
+        BigDecimal effectiveRemaining = conLai.subtract(safePending).max(BigDecimal.ZERO);
+
+        if (pendingCount > 0 && (usedSlots >= MAX_PAYMENT_INSTALLMENTS || effectiveRemaining.compareTo(BigDecimal.ZERO) <= 0)) {
+            throw new BusinessException(String.format(
+                    "Hóa đơn %s đang có biên lai VietQR chờ Chủ trọ duyệt (đã dùng %d/%d đợt). Vui lòng chờ duyệt hoặc từ chối biên lai cũ trước khi thanh toán thêm!",
+                    hoaDon.getMaHoaDon(), Math.min(usedSlots, MAX_PAYMENT_INSTALLMENTS), MAX_PAYMENT_INSTALLMENTS));
+        }
+
+        if (soTien.compareTo(effectiveRemaining) > 0) {
+            throw new BusinessException(String.format(
+                    "Số tiền thanh toán (%,d đ) vượt quá số tiền còn phải đóng (%,d đ)!",
+                    soTien.longValue(), effectiveRemaining.longValue()));
+        }
+
+        if (usedSlots >= MAX_PAYMENT_INSTALLMENTS - 1) {
+            // Đợt 2/2 (đợt cuối): bắt buộc tất toán 100% phần còn lại
+            if (soTien.compareTo(effectiveRemaining) < 0) {
+                throw new BusinessException(String.format(
+                        "Mỗi hóa đơn chỉ được chia tối đa %d đợt! Đây là Đợt %d/%d (đợt cuối), bắt buộc thanh toán đủ 100%% số tiền còn nợ (%,d đ)!",
+                        MAX_PAYMENT_INSTALLMENTS, MAX_PAYMENT_INSTALLMENTS, MAX_PAYMENT_INSTALLMENTS, effectiveRemaining.longValue()));
+            }
+            return;
+        }
+
+        // Đợt 1/2: cho phép đóng đủ 100% hoặc đóng một phần >= 20% tổng hóa đơn
+        if (soTien.compareTo(effectiveRemaining) < 0) {
+            BigDecimal minFirst = computeMinFirstInstallment(hoaDon.getTongTien(), technicalMin);
+            if (effectiveRemaining.compareTo(minFirst) <= 0) {
+                throw new BusinessException(String.format(
+                        "Số tiền còn nợ (%,d đ) nhỏ hơn mức tối thiểu của Đợt 1/%d — vui lòng thanh toán đủ 100%%!",
+                        effectiveRemaining.longValue(), MAX_PAYMENT_INSTALLMENTS));
+            }
+            if (soTien.compareTo(minFirst) < 0) {
+                throw new BusinessException(String.format(
+                        "Đợt 1/%d yêu cầu thanh toán tối thiểu %d%% tổng hóa đơn (tối thiểu %,d đ) hoặc thanh toán đủ %,d đ!",
+                        MAX_PAYMENT_INSTALLMENTS, MIN_FIRST_INSTALLMENT_PERCENT, minFirst.longValue(), effectiveRemaining.longValue()));
+            }
+        }
+    }
 
     private static final List<TrangThaiHopDong> ACTIVE_CONTRACT_STATUSES =
             List.of(TrangThaiHopDong.DANG_HIEU_LUC, TrangThaiHopDong.SAP_HET_HAN);
@@ -604,13 +672,23 @@ public class HoaDonServiceImpl implements HoaDonService {
         if (daThanhToan == null) daThanhToan = BigDecimal.ZERO;
         BigDecimal conLai = hoaDon.getTongTien().subtract(daThanhToan);
 
-        // Chặn thu lố số tiền còn nợ
+        // Chặn thu lố số tiền còn nợ & áp quy tắc tối đa 2 đợt (Đợt 1 >= 20%, Đợt 2 đóng đủ 100% còn lại)
         if (request.getSoTien().compareTo(conLai) > 0) {
             throw new BusinessException(String.format(
                     "Số tiền thu (%s đ) vượt quá số tiền còn phải thanh toán (%s đ)!",
                     request.getSoTien().stripTrailingZeros().toPlainString(),
                     conLai.stripTrailingZeros().toPlainString()));
         }
+        long confirmedCount = thanhToanRepository.countConfirmedPaymentsByHoaDonId(hoaDonId);
+        validateInstallmentPolicy(
+                hoaDon,
+                request.getSoTien(),
+                conLai,
+                confirmedCount,
+                0L,
+                BigDecimal.ZERO,
+                BigDecimal.valueOf(1000)
+        );
 
         // Lưu lịch sử giao dịch vào bảng thanh_toan
         LocalDateTime thoiGianThu = request.getNgayThanhToan() != null
@@ -915,6 +993,11 @@ public class HoaDonServiceImpl implements HoaDonService {
         long soPhieuChoDuyet = lichSu.stream()
                 .filter(tt -> tt.getTrangThai() == TrangThaiThanhToan.CHO_XAC_NHAN)
                 .count();
+        int soDotDaThanhToan = (int) lichSu.stream()
+                .filter(tt -> tt.getTrangThai() == null || tt.getTrangThai() == TrangThaiThanhToan.THANH_CONG)
+                .count();
+        int soDotConLai = Math.max(0, MAX_PAYMENT_INSTALLMENTS - soDotDaThanhToan);
+        BigDecimal soTienToiThieuDot1 = computeMinFirstInstallment(hd.getTongTien(), BigDecimal.valueOf(1000));
 
         LocalDate today = LocalDate.now();
         long soNgayQuaHan = (hd.getTrangThai() != TrangThaiHoaDon.DA_HUY
@@ -950,6 +1033,10 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .ngayTao(hd.getCreatedAt())
                 .ghiChu(hd.getGhiChu())
                 .soPhieuChoDuyet(soPhieuChoDuyet)
+                .soDotDaThanhToan(soDotDaThanhToan)
+                .soDotToiDa(MAX_PAYMENT_INSTALLMENTS)
+                .soDotConLai(soDotConLai)
+                .soTienToiThieuDot1(soTienToiThieuDot1)
                 .chiTiet(chiTiet)
                 .lichSuThanhToan(lichSu)
                 .build();

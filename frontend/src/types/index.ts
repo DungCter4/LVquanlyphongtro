@@ -40,6 +40,13 @@ export enum TrangThaiDangKy {
   DA_HUY = 'DA_HUY',
 }
 
+export enum XuLyCoc {
+  CHUA_XU_LY = 'CHUA_XU_LY',
+  MAT_COC = 'MAT_COC',
+  HOAN_COC = 'HOAN_COC',
+  HOAN_MOT_PHAN = 'HOAN_MOT_PHAN',
+}
+
 export enum TrangThaiYeuCau {
   MOI_GUI = 'MOI_GUI',
   DA_TIEP_NHAN = 'DA_TIEP_NHAN',

@@ -12,7 +12,15 @@ import {
   YeuCauSuaChuaItem,
   UserAccount,
 } from './mockData';
-import { LoaiDienNuoc, TrangThaiDangKy, TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../types';
+import {
+  LoaiDienNuoc,
+  TrangThaiDangKy,
+  TrangThaiHoaDon,
+  TrangThaiHopDong,
+  TrangThaiPhong,
+  VaiTro,
+  XuLyCoc,
+} from '../types';
 
 export interface BackendLoginResponse {
   token: string;
@@ -188,6 +196,10 @@ function mapHoaDonFromBackend(raw: any): HoaDonItem {
     soNgayQuaHan: raw.soNgayQuaHan != null ? Number(raw.soNgayQuaHan) : undefined,
     ngayTao: raw.ngayTao ? String(raw.ngayTao).slice(0, 10) : getTodayVNISO(),
     soPhieuChoDuyet: Number(raw.soPhieuChoDuyet || 0),
+    soDotDaThanhToan: raw.soDotDaThanhToan != null ? Number(raw.soDotDaThanhToan) : undefined,
+    soDotToiDa: raw.soDotToiDa != null ? Number(raw.soDotToiDa) : 2,
+    soDotConLai: raw.soDotConLai != null ? Number(raw.soDotConLai) : undefined,
+    soTienToiThieuDot1: raw.soTienToiThieuDot1 != null ? Number(raw.soTienToiThieuDot1) : undefined,
     chiTiet: (raw.chiTiet || []).map((ct: any) => ({
       loai: ct.loai,
       moTa: ct.moTa,
@@ -384,6 +396,13 @@ export interface DangKyThueItem {
   ngayDuKienNhan?: string;
   soNguoiO: number;
   tienCoc: number;
+  ngayDatCoc?: string;
+  hanGiuCoc?: string;
+  xuLyCoc?: XuLyCoc;
+  soTienHoanCoc?: number;
+  soTienMatCoc?: number;
+  soNgayConLaiCoc?: number | null;
+  soNgayQuaHanCoc?: number | null;
   trangThai: TrangThaiDangKy;
   ghiChu?: string;
   lyDoHuy?: string;
@@ -408,6 +427,9 @@ export interface AutomationRunResult {
   overdueInvoicesUpdated: number;
   expiringContractsUpdated: number;
   expiredContractsUpdated: number;
+  expiringDepositsCount?: number;
+  overdueDepositsCount?: number;
+  autoForfeitedDepositsCount?: number;
   notificationsSent: number;
   ranAt: string;
   message: string;
@@ -441,27 +463,43 @@ export const publicApi = {
   },
 };
 
+const mapDangKyThueFromBackend = (d: any): DangKyThueItem => ({
+  ...d,
+  giaThue: Number(d.giaThue || 0),
+  tienCoc: Number(d.tienCoc || 0),
+  soNguoiO: Number(d.soNguoiO || 1),
+  soTienHoanCoc: d.soTienHoanCoc != null ? Number(d.soTienHoanCoc) : 0,
+  soTienMatCoc: d.soTienMatCoc != null ? Number(d.soTienMatCoc) : 0,
+  soNgayConLaiCoc: d.soNgayConLaiCoc != null ? Number(d.soNgayConLaiCoc) : null,
+  soNgayQuaHanCoc: d.soNgayQuaHanCoc != null ? Number(d.soNgayQuaHanCoc) : null,
+});
+
 export const dangKyThueApi = {
   getAll: async (params?: { trangThai?: TrangThaiDangKy; phongId?: number }): Promise<DangKyThueItem[]> => {
     const { data } = await axiosClient.get<DangKyThueItem[]>('/dang-ky-thue', { params });
-    return data.map((d) => ({
-      ...d,
-      giaThue: Number(d.giaThue || 0),
-      tienCoc: Number(d.tienCoc || 0),
-      soNguoiO: Number(d.soNguoiO || 1),
-    }));
+    return data.map(mapDangKyThueFromBackend);
   },
   updateStatus: async (
     id: number,
-    payload: { trangThai: TrangThaiDangKy; tienCoc?: number; ghiChu?: string; lyDoHuy?: string }
+    payload: {
+      trangThai: TrangThaiDangKy;
+      tienCoc?: number;
+      hanGiuCoc?: string;
+      xuLyCoc?: XuLyCoc;
+      soTienHoanCoc?: number;
+      ghiChu?: string;
+      lyDoHuy?: string;
+    }
   ): Promise<DangKyThueItem> => {
     const { data } = await axiosClient.put<DangKyThueItem>(`/dang-ky-thue/${id}/trang-thai`, payload);
-    return {
-      ...data,
-      giaThue: Number(data.giaThue || 0),
-      tienCoc: Number(data.tienCoc || 0),
-      soNguoiO: Number(data.soNguoiO || 1),
-    };
+    return mapDangKyThueFromBackend(data);
+  },
+  extendDeposit: async (
+    id: number,
+    payload: { hanGiuCocMoi: string; ghiChu?: string }
+  ): Promise<DangKyThueItem> => {
+    const { data } = await axiosClient.patch<DangKyThueItem>(`/dang-ky-thue/${id}/gia-han-coc`, payload);
+    return mapDangKyThueFromBackend(data);
   },
   delete: async (id: number): Promise<void> => {
     await axiosClient.delete(`/dang-ky-thue/${id}`);

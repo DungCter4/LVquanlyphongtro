@@ -565,4 +565,55 @@ class HoaDonServiceTest {
         assertEquals(com.phongtro.enums.TrangThaiThanhToan.THAT_BAI, staleVnpay.getTrangThai());
         verify(thanhToanRepository).saveAll(List.of(staleVnpay));
     }
+
+    @Test
+    @DisplayName("Đợt 1/2 đóng thiếu dưới 20% tổng hóa đơn bị CHẶN; Đợt 2/2 bắt buộc đóng đủ 100% còn lại")
+    void thanhToan_Max2InstallmentsAndMin20PercentRule() {
+        HoaDon hd = HoaDon.builder()
+                .id(606L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).tongTien(BigDecimal.valueOf(4000000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN).build();
+
+        when(hoaDonRepository.findById(606L)).thenReturn(Optional.of(hd));
+        when(thanhToanRepository.sumSoTienByHoaDonId(606L)).thenReturn(BigDecimal.ZERO);
+        when(thanhToanRepository.countConfirmedPaymentsByHoaDonId(606L)).thenReturn(0L);
+
+        // 1. Đợt 1 đóng 500k (< 20% của 4tr = 800k) -> bị chặn
+        BusinessException minEx = assertThrows(BusinessException.class, () -> hoaDonService.thanhToan(
+                606L,
+                ThanhToanRequest.builder()
+                        .soTien(BigDecimal.valueOf(500000))
+                        .phuongThuc(PhuongThucThanhToan.TIEN_MAT)
+                        .build()));
+        assertTrue(minEx.getMessage().contains("tối thiểu 20%"));
+
+        // 2. Sau khi đã đóng Đợt 1 (1.5tr, còn 2.5tr): Đợt 2 đóng thiếu 1tr -> bị chặn
+        when(thanhToanRepository.sumSoTienByHoaDonId(606L)).thenReturn(BigDecimal.valueOf(1500000));
+        when(thanhToanRepository.countConfirmedPaymentsByHoaDonId(606L)).thenReturn(1L);
+
+        BusinessException finalEx = assertThrows(BusinessException.class, () -> hoaDonService.thanhToan(
+                606L,
+                ThanhToanRequest.builder()
+                        .soTien(BigDecimal.valueOf(1000000))
+                        .phuongThuc(PhuongThucThanhToan.TIEN_MAT)
+                        .build()));
+        assertTrue(finalEx.getMessage().contains("Đợt 2/2 (đợt cuối)"));
+
+        // 3. Đợt 2 đóng đủ 2.5tr -> thành công & tất toán DA_THANH_TOAN
+        when(thanhToanRepository.sumSoTienByHoaDonId(606L))
+                .thenReturn(BigDecimal.valueOf(1500000))
+                .thenReturn(BigDecimal.valueOf(4000000));
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chiTietHoaDonRepository.findByHoaDonId(606L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(606L)).thenReturn(Collections.emptyList());
+
+        HoaDonResponse done = hoaDonService.thanhToan(
+                606L,
+                ThanhToanRequest.builder()
+                        .soTien(BigDecimal.valueOf(2500000))
+                        .phuongThuc(PhuongThucThanhToan.TIEN_MAT)
+                        .build());
+        assertEquals(TrangThaiHoaDon.DA_THANH_TOAN, done.getTrangThai());
+        assertEquals(2, done.getSoDotToiDa());
+    }
 }

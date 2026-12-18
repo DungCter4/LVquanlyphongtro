@@ -227,6 +227,7 @@ public class HopDongServiceImpl implements HopDongService {
         if (matchedBooking.isPresent()) {
             DangKyThue booking = matchedBooking.get();
             booking.setTrangThai(TrangThaiDangKy.DA_LAP_HOP_DONG);
+            booking.setXuLyCoc(XuLyCoc.CHUA_XU_LY);
             dangKyThueRepository.save(booking);
         }
 

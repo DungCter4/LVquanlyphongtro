@@ -1,6 +1,7 @@
 package com.phongtro.entity;
 
 import com.phongtro.enums.TrangThaiDangKy;
+import com.phongtro.enums.XuLyCoc;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -40,6 +41,25 @@ public class DangKyThue {
     @Column(name = "tien_coc", precision = 15, scale = 2)
     @Builder.Default
     private BigDecimal tienCoc = BigDecimal.ZERO;
+
+    @Column(name = "ngay_dat_coc")
+    private LocalDate ngayDatCoc;
+
+    @Column(name = "han_giu_coc")
+    private LocalDate hanGiuCoc;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "xu_ly_coc", length = 30)
+    @Builder.Default
+    private XuLyCoc xuLyCoc = XuLyCoc.CHUA_XU_LY;
+
+    @Column(name = "so_tien_hoan_coc", precision = 15, scale = 2)
+    @Builder.Default
+    private BigDecimal soTienHoanCoc = BigDecimal.ZERO;
+
+    @Column(name = "so_tien_mat_coc", precision = 15, scale = 2)
+    @Builder.Default
+    private BigDecimal soTienMatCoc = BigDecimal.ZERO;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "trang_thai", nullable = false)

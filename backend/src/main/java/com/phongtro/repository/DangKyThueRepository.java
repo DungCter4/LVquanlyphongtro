@@ -15,6 +15,7 @@ public interface DangKyThueRepository extends JpaRepository<DangKyThue, Long> {
     Optional<DangKyThue> findFirstByPhongIdAndTrangThai(Long phongId, TrangThaiDangKy trangThai);
     List<DangKyThue> findAllByOrderByCreatedAtDescIdDesc();
     List<DangKyThue> findByTrangThaiOrderByCreatedAtDescIdDesc(TrangThaiDangKy trangThai);
+    List<DangKyThue> findByTrangThai(TrangThaiDangKy trangThai);
     boolean existsByPhongIdAndTrangThaiAndIdNot(Long phongId, TrangThaiDangKy trangThai, Long excludeId);
     long countByTrangThai(TrangThaiDangKy trangThai);
 }

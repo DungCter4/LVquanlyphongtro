@@ -22,6 +22,12 @@ public interface ThanhToanRepository extends JpaRepository<ThanhToan, Long> {
     @Query("SELECT COALESCE(SUM(t.soTien), 0) FROM ThanhToan t WHERE t.hoaDon.id = :hoaDonId AND (t.trangThai IS NULL OR t.trangThai = com.phongtro.enums.TrangThaiThanhToan.THANH_CONG)")
     BigDecimal sumSoTienByHoaDonId(@Param("hoaDonId") Long hoaDonId);
 
+    @Query("SELECT COUNT(t) FROM ThanhToan t WHERE t.hoaDon.id = :hoaDonId AND (t.trangThai IS NULL OR t.trangThai = com.phongtro.enums.TrangThaiThanhToan.THANH_CONG)")
+    long countConfirmedPaymentsByHoaDonId(@Param("hoaDonId") Long hoaDonId);
+
+    @Query("SELECT COALESCE(SUM(t.soTien), 0) FROM ThanhToan t WHERE t.hoaDon.id = :hoaDonId AND t.trangThai = com.phongtro.enums.TrangThaiThanhToan.CHO_XAC_NHAN")
+    BigDecimal sumPendingConfirmationByHoaDonId(@Param("hoaDonId") Long hoaDonId);
+
     boolean existsByHoaDonId(Long hoaDonId);
 
     Optional<ThanhToan> findByMaGiaoDich(String maGiaoDich);

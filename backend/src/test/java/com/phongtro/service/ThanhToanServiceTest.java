@@ -326,4 +326,58 @@ class ThanhToanServiceTest {
         assertEquals(TrangThaiThanhToan.THAT_BAI, oldPending.getTrangThai());
         verify(thanhToanRepository).saveAll(java.util.List.of(oldPending));
     }
+
+    @Test
+    @DisplayName("VNPay & VietQR áp đúng luật tối đa 2 đợt: Đợt 1 >= 20%, Đợt 2 bắt buộc đủ 100%, chống spam khi đã có phiếu chờ duyệt")
+    void createVnpayPayment_Enforces2InstallmentsMin20PercentAndPendingGuard() {
+        when(nguoiDungRepository.findByEmail("thuea@gmail.com")).thenReturn(Optional.of(tenantUser));
+        when(hoaDonRepository.findById(50L)).thenReturn(Optional.of(hoaDon));
+        when(nguoiThueRepository.findByNguoiDungId(4L)).thenReturn(Optional.of(tenantProfile));
+
+        // 1. Đợt 1 đóng 200k (< 20% của 4tr = 800k) -> bị chặn
+        when(thanhToanRepository.sumSoTienByHoaDonId(50L)).thenReturn(BigDecimal.ZERO);
+        when(thanhToanRepository.countConfirmedPaymentsByHoaDonId(50L)).thenReturn(0L);
+        when(thanhToanRepository.countByHoaDonIdAndTrangThai(50L, TrangThaiThanhToan.CHO_XAC_NHAN)).thenReturn(0L);
+        when(thanhToanRepository.sumPendingConfirmationByHoaDonId(50L)).thenReturn(BigDecimal.ZERO);
+
+        BusinessException minEx = assertThrows(BusinessException.class, () -> thanhToanService.createVnpayPayment(
+                VnpayCreateRequest.builder().hoaDonId(50L).soTien(BigDecimal.valueOf(200000)).build(),
+                "thuea@gmail.com", "127.0.0.1"));
+        assertTrue(minEx.getMessage().contains("tối thiểu 20%"));
+
+        // 2. Đợt 2 (đã đóng 1 đợt 1.5tr, còn 2.5tr): cố tình đóng 1tr -> bị chặn
+        when(thanhToanRepository.sumSoTienByHoaDonId(50L)).thenReturn(BigDecimal.valueOf(1500000));
+        when(thanhToanRepository.countConfirmedPaymentsByHoaDonId(50L)).thenReturn(1L);
+
+        BusinessException dot2Ex = assertThrows(BusinessException.class, () -> thanhToanService.createVnpayPayment(
+                VnpayCreateRequest.builder().hoaDonId(50L).soTien(BigDecimal.valueOf(1000000)).build(),
+                "thuea@gmail.com", "127.0.0.1"));
+        assertTrue(dot2Ex.getMessage().contains("Đợt 2/2 (đợt cuối)"));
+
+        // 3. Đã có 1 đợt thành công + 1 biên lai VietQR chờ duyệt -> đã chiếm đủ 2/2 đợt -> chặn tạo thêm
+        when(thanhToanRepository.countByHoaDonIdAndTrangThai(50L, TrangThaiThanhToan.CHO_XAC_NHAN)).thenReturn(1L);
+        when(thanhToanRepository.sumPendingConfirmationByHoaDonId(50L)).thenReturn(BigDecimal.valueOf(2500000));
+
+        BusinessException pendingEx = assertThrows(BusinessException.class, () -> thanhToanService.createVnpayPayment(
+                VnpayCreateRequest.builder().hoaDonId(50L).soTien(BigDecimal.valueOf(2500000)).build(),
+                "thuea@gmail.com", "127.0.0.1"));
+        assertTrue(pendingEx.getMessage().contains("chờ Chủ trọ duyệt"));
+    }
+
+    @Test
+    @DisplayName("Duyệt biên lai VietQR ở Đợt 2/2 mà số tiền chưa đủ tất toán phần còn nợ -> CHẶN duyệt")
+    void approvePayment_SecondInstallmentInsufficientAmount_ThrowsBusinessException() {
+        ThanhToan partialReceipt = ThanhToan.builder()
+                .id(709L).hoaDon(hoaDon).soTien(BigDecimal.valueOf(1000000))
+                .trangThai(TrangThaiThanhToan.CHO_XAC_NHAN).kenhThanhToan("VIETQR").build();
+
+        when(thanhToanRepository.findById(709L)).thenReturn(Optional.of(partialReceipt));
+        when(thanhToanRepository.sumSoTienByHoaDonId(50L)).thenReturn(BigDecimal.valueOf(1500000));
+        when(thanhToanRepository.countConfirmedPaymentsByHoaDonId(50L)).thenReturn(1L);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> thanhToanService.approvePayment(709L, "quanly@phongtro.com"));
+        assertTrue(ex.getMessage().contains("chưa đủ tất toán"));
+        verify(thanhToanRepository, never()).save(any());
+    }
 }

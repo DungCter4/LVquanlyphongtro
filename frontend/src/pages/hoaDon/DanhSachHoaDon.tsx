@@ -137,6 +137,44 @@ function getConfirmedPaymentsChrono(inv: HoaDonItem): LichSuThanhToanItem[] {
     });
 }
 
+const MAX_PAYMENT_INSTALLMENTS = 2;
+const MIN_FIRST_INSTALLMENT_PERCENT = 20;
+
+function getInstallmentMeta(inv: HoaDonItem, includePending: boolean) {
+  const maxDot = inv.soDotToiDa || MAX_PAYMENT_INSTALLMENTS;
+  const confirmedList = getConfirmedPaymentsChrono(inv);
+  const confirmedCount = inv.soDotDaThanhToan ?? confirmedList.length;
+  const pendingList = (inv.lichSuThanhToan || []).filter((tt) => tt.trangThai === 'CHO_XAC_NHAN');
+  const pendingCount = pendingList.length;
+  const pendingAmount = pendingList.reduce((sum, tt) => sum + Number(tt.soTien || 0), 0);
+
+  const usedSlots = confirmedCount + (includePending ? pendingCount : 0);
+  const effectiveRemaining = Math.max(0, Number(inv.conLai || 0) - (includePending ? pendingAmount : 0));
+  const isBlockedByPending = includePending && pendingCount > 0 && (usedSlots >= maxDot || effectiveRemaining <= 0);
+  const isFinalInstallment = usedSlots >= maxDot - 1;
+  const currentInstallmentNo = Math.min(maxDot, usedSlots + 1);
+  const rawMin20 = Math.floor((Number(inv.tongTien || 0) * (MIN_FIRST_INSTALLMENT_PERCENT / 100)) / 1000) * 1000;
+  const minFirstBase = inv.soTienToiThieuDot1 ?? Math.max(1000, rawMin20);
+
+  const minFirstFor = (techMin: number) =>
+    Math.min(effectiveRemaining, Math.max(minFirstBase, techMin));
+
+  return {
+    maxDot,
+    confirmedList,
+    confirmedCount,
+    pendingCount,
+    pendingAmount,
+    usedSlots,
+    effectiveRemaining,
+    isBlockedByPending,
+    isFinalInstallment,
+    currentInstallmentNo,
+    minFirstBase,
+    minFirstFor,
+  };
+}
+
 export const DanhSachHoaDon: React.FC = () => {
   const { user, role } = useAuth();
   const {
@@ -586,10 +624,11 @@ export const DanhSachHoaDon: React.FC = () => {
   // Mở modal thanh toán (Khách thuê: 2 Tab VNPay & VietQR | Chủ trọ/NV: Thu tiền trực tiếp)
   const handleOpenPay = (inv: HoaDonItem) => {
     setSelectedInvoice(inv);
+    const meta = getInstallmentMeta(inv, isTenant);
     if (isTenant) {
       setTenantPayTab(paymentConfig.vnpayConfigured ? 'VNPAY' : 'VIETQR');
-      setVnpayAmount(inv.conLai);
-      setVietQrAmount(inv.conLai);
+      setVnpayAmount(meta.effectiveRemaining);
+      setVietQrAmount(meta.effectiveRemaining);
       setVietQrMaGiaoDich('');
       setVietQrGhiChu('');
       setReceiptFileList([]);
@@ -613,13 +652,28 @@ export const DanhSachHoaDon: React.FC = () => {
   // Khách thuê: Khởi tạo thanh toán VNPay Sandbox
   const handlePayWithVnpay = async () => {
     if (!activeInvoice) return;
-    if (vnpayAmount < 10000) {
+    const meta = getInstallmentMeta(activeInvoice, true);
+    if (meta.isBlockedByPending) {
+      message.warning('Hóa đơn đang có biên lai VietQR chờ Chủ trọ duyệt (đã dùng đủ số đợt). Vui lòng chờ duyệt trước!');
+      return;
+    }
+    const targetAmount = meta.isFinalInstallment ? meta.effectiveRemaining : vnpayAmount;
+    if (targetAmount < 10000) {
       message.warning('Số tiền thanh toán qua VNPay tối thiểu là 10.000 đ.');
+      return;
+    }
+    if (meta.isFinalInstallment && targetAmount < meta.effectiveRemaining) {
+      message.warning(`Đây là Đợt ${meta.maxDot}/${meta.maxDot} (đợt cuối), bắt buộc thanh toán đủ ${fmtVnd(meta.effectiveRemaining)}!`);
+      return;
+    }
+    const minFirst = meta.minFirstFor(10000);
+    if (!meta.isFinalInstallment && targetAmount < meta.effectiveRemaining && targetAmount < minFirst) {
+      message.warning(`Đợt 1/${meta.maxDot} yêu cầu đóng tối thiểu ${MIN_FIRST_INSTALLMENT_PERCENT}% tổng hóa đơn (${fmtVnd(minFirst)}) hoặc đóng đủ ${fmtVnd(meta.effectiveRemaining)}!`);
       return;
     }
     try {
       setVnpayLoading(true);
-      const res = await thanhToanApi.createVnpayUrl(activeInvoice.id, vnpayAmount);
+      const res = await thanhToanApi.createVnpayUrl(activeInvoice.id, targetAmount);
       window.location.href = res.paymentUrl;
     } catch (err) {
       message.error(extractApiErrorMessage(err));
@@ -630,8 +684,23 @@ export const DanhSachHoaDon: React.FC = () => {
   // Khách thuê: Gửi ảnh biên lai VietQR chờ Chủ trọ duyệt
   const handleSubmitVietQrReceipt = async () => {
     if (!activeInvoice) return;
-    if (!vietQrAmount || vietQrAmount < 1000) {
+    const meta = getInstallmentMeta(activeInvoice, true);
+    if (meta.isBlockedByPending) {
+      message.warning('Hóa đơn đang có biên lai VietQR chờ Chủ trọ duyệt (đã dùng đủ số đợt). Vui lòng chờ duyệt trước!');
+      return;
+    }
+    const targetAmount = meta.isFinalInstallment ? meta.effectiveRemaining : vietQrAmount;
+    if (!targetAmount || targetAmount < 1000) {
       message.warning('Số tiền chuyển khoản tối thiểu là 1.000 đ.');
+      return;
+    }
+    if (meta.isFinalInstallment && targetAmount < meta.effectiveRemaining) {
+      message.warning(`Đây là Đợt ${meta.maxDot}/${meta.maxDot} (đợt cuối), bắt buộc chuyển đủ ${fmtVnd(meta.effectiveRemaining)}!`);
+      return;
+    }
+    const minFirst = meta.minFirstFor(1000);
+    if (!meta.isFinalInstallment && targetAmount < meta.effectiveRemaining && targetAmount < minFirst) {
+      message.warning(`Đợt 1/${meta.maxDot} yêu cầu chuyển tối thiểu ${MIN_FIRST_INSTALLMENT_PERCENT}% tổng hóa đơn (${fmtVnd(minFirst)}) hoặc đóng đủ ${fmtVnd(meta.effectiveRemaining)}!`);
       return;
     }
     const rawFile = receiptFileList[0]?.originFileObj;
@@ -643,7 +712,7 @@ export const DanhSachHoaDon: React.FC = () => {
       setVietQrSubmitting(true);
       await thanhToanApi.submitVietQrReceipt({
         hoaDonId: activeInvoice.id,
-        soTien: vietQrAmount,
+        soTien: targetAmount,
         maGiaoDich: vietQrMaGiaoDich.trim() || undefined,
         ghiChu: vietQrGhiChu.trim() || undefined,
         file: rawFile,
@@ -663,8 +732,17 @@ export const DanhSachHoaDon: React.FC = () => {
   // Chủ trọ / Nhân viên: Thu tiền trực tiếp -> lưu thẳng xuống MySQL
   const handleConfirmDirectPayment = async (values: any) => {
     if (!activeInvoice) return;
-
-    const soTienTra = Number(values.soTienTra);
+    const meta = getInstallmentMeta(activeInvoice, false);
+    const soTienTra = meta.isFinalInstallment ? activeInvoice.conLai : Number(values.soTienTra);
+    if (meta.isFinalInstallment && soTienTra < activeInvoice.conLai) {
+      message.warning(`Đây là Đợt ${meta.maxDot}/${meta.maxDot} (đợt cuối), bắt buộc thu đủ 100% số tiền còn nợ (${fmtVnd(activeInvoice.conLai)})!`);
+      return;
+    }
+    const minFirst = meta.minFirstFor(1000);
+    if (!meta.isFinalInstallment && soTienTra < activeInvoice.conLai && soTienTra < minFirst) {
+      message.warning(`Đợt 1/${meta.maxDot} yêu cầu thu tối thiểu ${MIN_FIRST_INSTALLMENT_PERCENT}% tổng hóa đơn (${fmtVnd(minFirst)}) hoặc thu đủ ${fmtVnd(activeInvoice.conLai)}!`);
+      return;
+    }
     const ngayThuDate = values.ngayThu || getTodayVNISO();
     const ngayThanhToanISO = `${ngayThuDate}T${getCurrentTimeVN()}`;
     const nguoiThu =
@@ -1225,9 +1303,10 @@ export const DanhSachHoaDon: React.FC = () => {
           payments.filter((tt) => tt.trangThai === 'CHO_XAC_NHAN').length;
         const rejectedCount = payments.filter((tt) => tt.trangThai === 'TU_CHOI').length;
 
+        const maxDot = r.soDotToiDa || MAX_PAYMENT_INSTALLMENTS;
         const historyPopover = (
           <Popover
-            title={`Thanh toán Tháng ${r.thang}/${r.nam} (${confirmedPayments.length} lần)`}
+            title={`Thanh toán Tháng ${r.thang}/${r.nam} (${confirmedPayments.length}/${maxDot} đợt)`}
             trigger="click"
             content={
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 250, maxWidth: 330 }}>
@@ -1244,7 +1323,7 @@ export const DanhSachHoaDon: React.FC = () => {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <span>
-                          <strong>Lần {idx + 1}:</strong>{' '}
+                          <strong>Đợt {idx + 1}/{maxDot}:</strong>{' '}
                           <strong style={{ color: '#059669' }}>{fmtVnd(tt.soTien)}</strong>
                         </span>
                         <Tag color={methodMeta.color} style={{ margin: 0, fontSize: 11 }}>
@@ -1266,7 +1345,9 @@ export const DanhSachHoaDon: React.FC = () => {
             }
           >
             <Tag color="blue" style={{ margin: 0, fontSize: 11, cursor: 'pointer' }}>
-              {confirmedPayments.length} lần đóng
+              {r.conLai <= 0 && confirmedPayments.length === 1
+                ? 'Đủ 1 đợt'
+                : `Đợt ${confirmedPayments.length}/${maxDot}`}
             </Tag>
           </Popover>
         );
@@ -2417,18 +2498,20 @@ export const DanhSachHoaDon: React.FC = () => {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
                           <strong>
-                            Số lần thanh toán:{' '}
+                            Tiến độ thanh toán:{' '}
                             <span style={{ color: '#15803d' }}>
-                              {confirmedPayments.length > 1
-                                ? `Chia làm ${confirmedPayments.length} lần`
-                                : '1 lần'}
+                              {confirmedPayments.length >= (activeInvoice.soDotToiDa || 2)
+                                ? `Chia làm ${confirmedPayments.length}/${activeInvoice.soDotToiDa || 2} đợt`
+                                : activeInvoice.conLai <= 0
+                                  ? 'Đóng đủ trong 1 đợt'
+                                  : `Đã đóng Đợt ${confirmedPayments.length}/${activeInvoice.soDotToiDa || 2} (Đợt cuối đóng 100% còn lại)`}
                             </span>
                           </strong>
                           {confirmedPayments.map((tt, idx) => {
                             const methodMeta = getShortPaymentMethod(tt);
                             return (
                               <Tag key={tt.id || idx} color={methodMeta.color} style={{ margin: 0, fontSize: 12 }}>
-                                Lần {idx + 1}: {fmtVnd(tt.soTien)} ({methodMeta.label})
+                                Đợt {idx + 1}/{activeInvoice.soDotToiDa || 2}: {fmtVnd(tt.soTien)} ({methodMeta.label})
                               </Tag>
                             );
                           })}
@@ -2438,7 +2521,7 @@ export const DanhSachHoaDon: React.FC = () => {
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                         <thead>
                           <tr style={{ background: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
-                            <th style={{ padding: '7px 8px', textAlign: 'center' }}>Lần</th>
+                            <th style={{ padding: '7px 8px', textAlign: 'center' }}>Đợt</th>
                             <th style={{ padding: '7px 8px', textAlign: 'left' }}>Kỳ thanh toán</th>
                             <th style={{ padding: '7px 8px', textAlign: 'center' }}>Phương thức</th>
                             <th style={{ padding: '7px 8px', textAlign: 'left' }}>Thời gian</th>
@@ -2456,7 +2539,7 @@ export const DanhSachHoaDon: React.FC = () => {
                             return (
                               <tr key={tt.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                 <td style={{ padding: '7px 8px', textAlign: 'center', fontWeight: 600, color: '#475569' }}>
-                                  Lần {idx + 1}
+                                  Đợt {idx + 1}/{activeInvoice.soDotToiDa || 2}
                                 </td>
                                 <td style={{ padding: '7px 8px', color: '#0f172a' }}>
                                   Tiền phòng <strong>T{activeInvoice.thang}/{activeInvoice.nam}</strong>
@@ -2562,7 +2645,14 @@ export const DanhSachHoaDon: React.FC = () => {
         width={680}
         destroyOnClose
       >
-        {activeInvoice && (
+        {activeInvoice && (() => {
+          const payMeta = getInstallmentMeta(activeInvoice, isTenant);
+          const minVnpayDot1 = payMeta.minFirstFor(10000);
+          const minOtherDot1 = payMeta.minFirstFor(1000);
+          const displayVnpayAmount = payMeta.isFinalInstallment ? payMeta.effectiveRemaining : vnpayAmount;
+          const displayVietQrAmount = payMeta.isFinalInstallment ? payMeta.effectiveRemaining : vietQrAmount;
+
+          return (
           <div>
             {/* Tóm tắt hóa đơn */}
             <div
@@ -2570,7 +2660,7 @@ export const DanhSachHoaDon: React.FC = () => {
                 background: '#f8fafc',
                 padding: '12px 16px',
                 borderRadius: 10,
-                marginBottom: 16,
+                marginBottom: 14,
                 border: '1px solid #e2e8f0',
               }}
             >
@@ -2584,7 +2674,7 @@ export const DanhSachHoaDon: React.FC = () => {
                 <span>Số tiền còn phải thanh toán:</span>
                 <strong style={{ color: '#dc2626', fontSize: 17 }}>{fmtVnd(activeInvoice.conLai)}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13, marginBottom: 4 }}>
                 <span>Kỳ hóa đơn &amp; Hạn thanh toán:</span>
                 <span>
                   <strong>Tháng {activeInvoice.thang}/{activeInvoice.nam}</strong> •{' '}
@@ -2596,7 +2686,39 @@ export const DanhSachHoaDon: React.FC = () => {
                   )}
                 </span>
               </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
+                <span>Quy định đợt đóng (tối đa {payMeta.maxDot} đợt):</span>
+                {payMeta.isFinalInstallment ? (
+                  <Tag color="red" style={{ margin: 0, fontWeight: 600 }}>
+                    Đợt {payMeta.maxDot}/{payMeta.maxDot} (Đợt cuối — Bắt buộc đóng đủ 100%)
+                  </Tag>
+                ) : (
+                  <Tag color="blue" style={{ margin: 0, fontWeight: 600 }}>
+                    Đợt 1/{payMeta.maxDot} (Đóng đủ 100% hoặc tối thiểu {MIN_FIRST_INSTALLMENT_PERCENT}% = {fmtVnd(minOtherDot1)})
+                  </Tag>
+                )}
+              </div>
             </div>
+
+            {payMeta.isBlockedByPending && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 14, borderRadius: 8 }}
+                message="Hóa đơn đang có biên lai VietQR chờ Chủ trọ duyệt"
+                description={`Bạn đã sử dụng ${Math.min(payMeta.usedSlots, payMeta.maxDot)}/${payMeta.maxDot} đợt thanh toán (gồm biên lai đang chờ duyệt trị giá ${fmtVnd(payMeta.pendingAmount)}). Vui lòng chờ Chủ trọ xác nhận hoặc từ chối biên lai cũ trước khi thanh toán thêm.`}
+              />
+            )}
+
+            {!payMeta.isBlockedByPending && payMeta.isFinalInstallment && (
+              <Alert
+                type="error"
+                showIcon
+                style={{ marginBottom: 14, borderRadius: 8 }}
+                message={`Đợt ${payMeta.maxDot}/${payMeta.maxDot} (Đợt cuối) — Bắt buộc tất toán toàn bộ phần còn nợ`}
+                description={`Mỗi hóa đơn chỉ được chia tối đa ${payMeta.maxDot} đợt. Ô số tiền đã được khóa cứng đúng bằng ${fmtVnd(isTenant ? payMeta.effectiveRemaining : activeInvoice.conLai)} để hoàn tất hóa đơn.`}
+              />
+            )}
 
             {isTenant ? (
               /* ========== KHÁCH THUÊ: 2 TAB TÁCH BIỆT (VNPAY SANDBOX | VIETQR GỬI BIÊN LAI) ========== */
@@ -2625,7 +2747,7 @@ export const DanhSachHoaDon: React.FC = () => {
                           />
                         )}
 
-                        {activeInvoice.conLai < 10000 ? (
+                        {payMeta.effectiveRemaining < 10000 && !payMeta.isBlockedByPending ? (
                           <Alert
                             type="info"
                             showIcon
@@ -2640,15 +2762,38 @@ export const DanhSachHoaDon: React.FC = () => {
                               <InputNumber
                                 style={{ width: '100%' }}
                                 size="large"
-                                min={10000}
-                                max={activeInvoice.conLai}
+                                min={payMeta.isFinalInstallment ? payMeta.effectiveRemaining : minVnpayDot1}
+                                max={payMeta.effectiveRemaining}
                                 step={100000}
-                                value={vnpayAmount}
+                                disabled={payMeta.isFinalInstallment || payMeta.isBlockedByPending}
+                                value={displayVnpayAmount}
                                 onChange={(v) => setVnpayAmount(Number(v || 0))}
                                 formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                               />
+                              {!payMeta.isFinalInstallment && !payMeta.isBlockedByPending && (
+                                <Space size={8} wrap style={{ marginTop: 8 }}>
+                                  {minVnpayDot1 < payMeta.effectiveRemaining && (
+                                    <Button
+                                      size="small"
+                                      onClick={() => setVnpayAmount(minVnpayDot1)}
+                                    >
+                                      Tối thiểu Đợt 1 ({fmtVnd(minVnpayDot1)})
+                                    </Button>
+                                  )}
+                                  <Button
+                                    size="small"
+                                    type="primary"
+                                    ghost
+                                    onClick={() => setVnpayAmount(payMeta.effectiveRemaining)}
+                                  >
+                                    Đóng đủ 100% ({fmtVnd(payMeta.effectiveRemaining)})
+                                  </Button>
+                                </Space>
+                              )}
                               <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                                Tối thiểu 10.000 đ — hỗ trợ trả đủ hoặc trả một phần. Thanh toán thành công sẽ tự động gạch nợ ngay lập tức.
+                                {payMeta.isFinalInstallment
+                                  ? `Đợt ${payMeta.maxDot}/${payMeta.maxDot}: Khóa cứng ${fmtVnd(payMeta.effectiveRemaining)} để tất toán dứt điểm.`
+                                  : `Đợt 1/${payMeta.maxDot}: Đóng đủ 100% hoặc tối thiểu ${MIN_FIRST_INSTALLMENT_PERCENT}% tổng hóa đơn (${fmtVnd(minVnpayDot1)}). Phần còn lại sẽ đóng đủ trong Đợt 2/2.`}
                               </div>
                             </div>
 
@@ -2693,11 +2838,11 @@ export const DanhSachHoaDon: React.FC = () => {
                                   type="primary"
                                   size="large"
                                   loading={vnpayLoading}
-                                  disabled={!paymentConfig.vnpayConfigured}
+                                  disabled={!paymentConfig.vnpayConfigured || payMeta.isBlockedByPending}
                                   icon={<CreditCardOutlined />}
                                   onClick={handlePayWithVnpay}
                                 >
-                                  Thanh toán qua VNPay ({fmtVnd(vnpayAmount)})
+                                  Thanh toán qua VNPay ({fmtVnd(displayVnpayAmount)})
                                 </Button>
                               </Space>
                             </div>
@@ -2742,7 +2887,7 @@ export const DanhSachHoaDon: React.FC = () => {
                                 <img
                                   src={buildVietQrImageUrl(
                                     paymentConfig,
-                                    vietQrAmount,
+                                    displayVietQrAmount,
                                     activeInvoice.maHoaDon
                                   )}
                                   alt="Mã VietQR chuyển khoản"
@@ -2784,13 +2929,31 @@ export const DanhSachHoaDon: React.FC = () => {
                                 </div>
                                 <InputNumber
                                   style={{ width: '100%' }}
-                                  min={1000}
-                                  max={activeInvoice.conLai}
+                                  min={payMeta.isFinalInstallment ? payMeta.effectiveRemaining : minOtherDot1}
+                                  max={payMeta.effectiveRemaining}
                                   step={100000}
-                                  value={vietQrAmount}
+                                  disabled={payMeta.isFinalInstallment || payMeta.isBlockedByPending}
+                                  value={displayVietQrAmount}
                                   onChange={(v) => setVietQrAmount(Number(v || 0))}
                                   formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                                 />
+                                {!payMeta.isFinalInstallment && !payMeta.isBlockedByPending && (
+                                  <Space size={6} wrap style={{ marginTop: 6 }}>
+                                    {minOtherDot1 < payMeta.effectiveRemaining && (
+                                      <Button size="small" onClick={() => setVietQrAmount(minOtherDot1)}>
+                                        Tối thiểu 20% ({fmtVnd(minOtherDot1)})
+                                      </Button>
+                                    )}
+                                    <Button
+                                      size="small"
+                                      type="primary"
+                                      ghost
+                                      onClick={() => setVietQrAmount(payMeta.effectiveRemaining)}
+                                    >
+                                      Đóng đủ ({fmtVnd(payMeta.effectiveRemaining)})
+                                    </Button>
+                                  </Space>
+                                )}
                               </div>
 
                               <div>
@@ -2805,7 +2968,7 @@ export const DanhSachHoaDon: React.FC = () => {
                                   beforeUpload={() => false}
                                   onChange={({ fileList }) => setReceiptFileList(fileList)}
                                 >
-                                  <Button icon={<UploadOutlined />} block>
+                                  <Button icon={<UploadOutlined />} block disabled={payMeta.isBlockedByPending}>
                                     Chọn ảnh chụp giao dịch thành công
                                   </Button>
                                 </Upload>
@@ -2845,6 +3008,7 @@ export const DanhSachHoaDon: React.FC = () => {
                             <Button
                               type="primary"
                               loading={vietQrSubmitting}
+                              disabled={payMeta.isBlockedByPending}
                               icon={<UploadOutlined />}
                               onClick={handleSubmitVietQrReceipt}
                             >
@@ -2886,19 +3050,78 @@ export const DanhSachHoaDon: React.FC = () => {
                 </Row>
 
                 <Form.Item
-                  label="Số tiền thu lần này (VNĐ)"
+                  label={
+                    payMeta.isFinalInstallment
+                      ? `Số tiền thu Đợt ${payMeta.maxDot}/${payMeta.maxDot} — Đợt cuối (VNĐ)`
+                      : `Số tiền thu Đợt 1/${payMeta.maxDot} (VNĐ)`
+                  }
                   name="soTienTra"
                   rules={[
                     { required: true, message: 'Vui lòng nhập số tiền thanh toán' },
-                    { type: 'number', min: 1000, message: 'Số tiền thu tối thiểu là 1.000 đ' },
+                    {
+                      validator: (_, val) => {
+                        const num = Number(val || 0);
+                        if (payMeta.isFinalInstallment) {
+                          if (num !== activeInvoice.conLai) {
+                            return Promise.reject(
+                              new Error(`Đợt cuối bắt buộc thu đủ ${fmtVnd(activeInvoice.conLai)}!`)
+                            );
+                          }
+                          return Promise.resolve();
+                        }
+                        if (num < activeInvoice.conLai && num < minOtherDot1) {
+                          return Promise.reject(
+                            new Error(
+                              `Đợt 1/${payMeta.maxDot} tối thiểu ${MIN_FIRST_INSTALLMENT_PERCENT}% tổng hóa đơn (${fmtVnd(minOtherDot1)}) hoặc thu đủ ${fmtVnd(activeInvoice.conLai)}!`
+                            )
+                          );
+                        }
+                        return Promise.resolve();
+                      },
+                    },
                   ]}
-                  extra="Hỗ trợ thanh toán toàn bộ hoặc thanh toán một phần (ghi nhận trực tiếp)"
+                  extra={
+                    payMeta.isFinalInstallment ? (
+                      <span style={{ color: '#dc2626', fontWeight: 500 }}>
+                        Khóa cứng 100% số tiền còn nợ ({fmtVnd(activeInvoice.conLai)}) cho đợt cuối.
+                      </span>
+                    ) : (
+                      <Space size={8} wrap style={{ marginTop: 4 }}>
+                        <span>
+                          Đóng đủ 100% hoặc tối thiểu {MIN_FIRST_INSTALLMENT_PERCENT}% ({fmtVnd(minOtherDot1)}).
+                        </span>
+                        {minOtherDot1 < activeInvoice.conLai && (
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              payForm.setFieldValue('soTienTra', minOtherDot1);
+                              setDirectTransferAmount(minOtherDot1);
+                            }}
+                          >
+                            20% ({fmtVnd(minOtherDot1)})
+                          </Button>
+                        )}
+                        <Button
+                          size="small"
+                          type="link"
+                          style={{ padding: 0 }}
+                          onClick={() => {
+                            payForm.setFieldValue('soTienTra', activeInvoice.conLai);
+                            setDirectTransferAmount(activeInvoice.conLai);
+                          }}
+                        >
+                          Thu đủ 100%
+                        </Button>
+                      </Space>
+                    )
+                  }
                 >
                   <InputNumber
                     style={{ width: '100%' }}
-                    min={1000}
+                    min={payMeta.isFinalInstallment ? activeInvoice.conLai : minOtherDot1}
                     max={activeInvoice.conLai}
                     step={100000}
+                    disabled={payMeta.isFinalInstallment}
                     onChange={(val) => setDirectTransferAmount(Number(val || 0))}
                     formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                   />
@@ -2993,7 +3216,8 @@ export const DanhSachHoaDon: React.FC = () => {
               </Form>
             )}
           </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* ==================== MODAL DUYỆT BIÊN LAI CHUYỂN KHOẢN VIETQR ==================== */}

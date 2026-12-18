@@ -17,6 +17,9 @@ public class AutomationRunResult {
     private int overdueInvoicesUpdated;
     private int expiringContractsUpdated;
     private int expiredContractsUpdated;
+    private int expiringDepositsCount;
+    private int overdueDepositsCount;
+    private int autoForfeitedDepositsCount;
     private int notificationsSent;
     private LocalDateTime ranAt;
     private String message;

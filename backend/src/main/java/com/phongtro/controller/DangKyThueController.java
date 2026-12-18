@@ -2,6 +2,7 @@ package com.phongtro.controller;
 
 import com.phongtro.dto.DangKyThueResponse;
 import com.phongtro.dto.DangKyThueUpdateStatusRequest;
+import com.phongtro.dto.ExtendBookingDepositRequest;
 import com.phongtro.dto.PublicDangKyThueRequest;
 import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.service.DangKyThueService;
@@ -48,6 +49,16 @@ public class DangKyThueController {
             Authentication authentication) {
         String actorEmail = authentication != null ? authentication.getName() : null;
         return ResponseEntity.ok(dangKyThueService.updateStatus(id, request, actorEmail));
+    }
+
+    @PatchMapping("/api/dang-ky-thue/{id}/gia-han-coc")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
+    public ResponseEntity<DangKyThueResponse> extendDeposit(
+            @PathVariable Long id,
+            @Valid @RequestBody ExtendBookingDepositRequest request,
+            Authentication authentication) {
+        String actorEmail = authentication != null ? authentication.getName() : null;
+        return ResponseEntity.ok(dangKyThueService.extendDeposit(id, request, actorEmail));
     }
 
     @DeleteMapping("/api/dang-ky-thue/{id}")

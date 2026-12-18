@@ -2,6 +2,7 @@ package com.phongtro.dto;
 
 import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiPhong;
+import com.phongtro.enums.XuLyCoc;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -33,6 +34,13 @@ public class DangKyThueResponse {
     private LocalDate ngayDuKienNhan;
     private Integer soNguoiO;
     private BigDecimal tienCoc;
+    private LocalDate ngayDatCoc;
+    private LocalDate hanGiuCoc;
+    private XuLyCoc xuLyCoc;
+    private BigDecimal soTienHoanCoc;
+    private BigDecimal soTienMatCoc;
+    private Long soNgayConLaiCoc;
+    private Long soNgayQuaHanCoc;
     private TrangThaiDangKy trangThai;
     private String ghiChu;
     private String lyDoHuy;

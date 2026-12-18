@@ -4,13 +4,17 @@ import com.phongtro.dto.AutomationRunResult;
 import com.phongtro.dto.ContractChangeItem;
 import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
+import com.phongtro.entity.DangKyThue;
 import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
+import com.phongtro.entity.Phong;
 import com.phongtro.entity.ThanhToan;
+import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiPhong;
 import com.phongtro.enums.TrangThaiThanhToan;
+import com.phongtro.enums.XuLyCoc;
 import com.phongtro.repository.*;
 import com.phongtro.service.HoaDonService;
 import com.phongtro.service.SystemAutomationService;
@@ -47,6 +51,7 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
     private final ThanhToanRepository thanhToanRepository;
     private final HopDongRepository hopDongRepository;
     private final PhongRepository phongRepository;
+    private final DangKyThueRepository dangKyThueRepository;
     private final ThongBaoRepository thongBaoRepository;
     private final ThongBaoService thongBaoService;
     private final HoaDonService hoaDonService;
@@ -63,6 +68,9 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
         int overdueInvoicesUpdated = 0;
         int expiringContractsUpdated = 0;
         int expiredContractsUpdated = 0;
+        int expiringDepositsCount = 0;
+        int overdueDepositsCount = 0;
+        int autoForfeitedDepositsCount = 0;
         int notificationsSent = 0;
 
         // 0. Dọn các phiên VNPay bỏ dở quá 15 phút (CHO_THANH_TOAN -> THAT_BAI)
@@ -475,24 +483,147 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             }
         }
 
-        if (upcomingRemindersSent + autoInvoicesCreated + overdueInvoicesUpdated + expiringContractsUpdated + expiredContractsUpdated > 0) {
+        // 6. Quét phiếu đặt cọc giữ chỗ (Phương án B):
+        //    • Trước hạn 1–2 ngày -> nhắc sắp hết hạn (COC_SAP_HET_HAN)
+        //    • Quá hạn 1–3 ngày  -> cảnh báo hằng ngày cho quản lý & khách (COC_QUA_HAN)
+        //    • Quá hạn > 3 ngày  -> tự động hủy (DA_HUY), đánh dấu mất cọc (MAT_COC), mở lại phòng TRONG
+        List<DangKyThue> depositedBookings = dangKyThueRepository.findByTrangThai(TrangThaiDangKy.DA_COC);
+        if (depositedBookings != null && !depositedBookings.isEmpty()) {
+            Locale vnLocale = Locale.forLanguageTag("vi-VN");
+            for (DangKyThue dk : depositedBookings) {
+                LocalDate deadline = dk.getHanGiuCoc();
+                if (deadline == null) {
+                    continue;
+                }
+                Phong phong = dk.getPhong();
+                String maPhong = phong != null && phong.getMaPhong() != null ? phong.getMaPhong() : "-";
+                String guestName = dk.getNguoiThue() != null && dk.getNguoiThue().getHoTen() != null
+                        ? dk.getNguoiThue().getHoTen()
+                        : "Khách đặt phòng";
+                String guestPhone = dk.getNguoiThue() != null && dk.getNguoiThue().getSoDienThoai() != null
+                        ? dk.getNguoiThue().getSoDienThoai()
+                        : "-";
+                String bookingTag = "Đơn #" + dk.getId() + " - Phòng " + maPhong;
+                long daysUntil = ChronoUnit.DAYS.between(today, deadline);
+                long depositAmount = dk.getTienCoc() != null ? dk.getTienCoc().longValue() : 0L;
+
+                if (daysUntil >= 1 && daysUntil <= 2) {
+                    if (!thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                            "COC_SAP_HET_HAN", bookingTag, today.minusDays(2).atStartOfDay())) {
+                        String guestMsg = String.format(vnLocale,
+                                "Phiếu đặt cọc giữ phòng %s (tiền cọc %,d đ) chỉ còn %d ngày nữa là hết hạn (hạn chót: %s). " +
+                                        "Quý khách vui lòng đến ký hợp đồng và nhận phòng đúng hạn. " +
+                                        "Nếu quá hạn quá %d ngày không nhận phòng hoặc không gia hạn, hệ thống sẽ tự động hủy đơn và không hoàn lại tiền cọc.",
+                                maPhong, depositAmount, daysUntil, deadline.format(VN_DATE_FMT),
+                                DangKyThueServiceImpl.AUTO_FORFEIT_GRACE_DAYS);
+                        thongBaoService.notifyBookingStatusToGuest(dk, guestMsg, null);
+
+                        String mgrTitle = String.format("Cọc sắp hết hạn: %s (Còn %d ngày)", bookingTag, daysUntil);
+                        String mgrBody = String.format(vnLocale,
+                                "Khách %s (SĐT: %s) đã cọc %,d đ giữ phòng %s, hạn chót nhận phòng: %s (còn %d ngày).\nVui lòng liên hệ nhắc khách đến ký hợp đồng.",
+                                guestName, guestPhone, depositAmount, maPhong, deadline.format(VN_DATE_FMT), daysUntil);
+                        thongBaoService.notifySystemAlertToManagers("COC_SAP_HET_HAN", mgrTitle, mgrBody);
+
+                        expiringDepositsCount++;
+                        notificationsSent++;
+                    }
+                } else if (daysUntil < 0) {
+                    long overdueDays = Math.abs(daysUntil);
+                    if (overdueDays <= DangKyThueServiceImpl.AUTO_FORFEIT_GRACE_DAYS) {
+                        long graceLeft = DangKyThueServiceImpl.AUTO_FORFEIT_GRACE_DAYS - overdueDays;
+                        if (!thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                                "COC_QUA_HAN", bookingTag, startOfDay)) {
+                            String graceNote = graceLeft > 0
+                                    ? String.format("Còn %d ngày ân hạn trước khi hệ thống tự động hủy đơn và tịch thu cọc.", graceLeft)
+                                    : "Hôm nay là ngày ân hạn cuối cùng; nếu sang ngày mai chưa nhận phòng hoặc gia hạn, hệ thống sẽ tự động hủy đơn và tịch thu cọc.";
+                            String guestMsg = String.format(vnLocale,
+                                    "Phiếu đặt cọc giữ phòng %s (tiền cọc %,d đ) đã quá hạn %d ngày (hạn chót: %s). %s " +
+                                            "Quý khách vui lòng liên hệ ngay quản lý để làm thủ tục nhận phòng hoặc xin gia hạn cọc.",
+                                    maPhong, depositAmount, overdueDays, deadline.format(VN_DATE_FMT), graceNote);
+                            thongBaoService.notifyBookingStatusToGuest(dk, guestMsg, null);
+
+                            String mgrTitle = String.format("Cọc quá hạn %d ngày: %s", overdueDays, bookingTag);
+                            String mgrBody = String.format(vnLocale,
+                                    "Khách %s (SĐT: %s) đã quá hạn giữ cọc phòng %s %d ngày (hạn chót: %s, tiền cọc: %,d đ).\n%s\nVui lòng gia hạn cọc, lập hợp đồng hoặc hủy & xử lý cọc tại mục Đặt lịch & Đăng ký thuê.",
+                                    guestName, guestPhone, maPhong, overdueDays, deadline.format(VN_DATE_FMT), depositAmount, graceNote);
+                            thongBaoService.notifySystemAlertToManagers("COC_QUA_HAN", mgrTitle, mgrBody);
+
+                            overdueDepositsCount++;
+                            notificationsSent++;
+                        }
+                    } else {
+                        // Quá hạn > 3 ngày -> Tự động hủy đơn, đánh dấu mất cọc & trả phòng về TRONG
+                        dk.setTrangThai(TrangThaiDangKy.DA_HUY);
+                        BigDecimal deposit = dk.getTienCoc() != null ? dk.getTienCoc() : BigDecimal.ZERO;
+                        if (deposit.compareTo(BigDecimal.ZERO) > 0) {
+                            dk.setXuLyCoc(XuLyCoc.MAT_COC);
+                            dk.setSoTienMatCoc(deposit);
+                            dk.setSoTienHoanCoc(BigDecimal.ZERO);
+                        } else {
+                            dk.setXuLyCoc(XuLyCoc.CHUA_XU_LY);
+                            dk.setSoTienMatCoc(BigDecimal.ZERO);
+                            dk.setSoTienHoanCoc(BigDecimal.ZERO);
+                        }
+                        dk.setLyDoHuy(String.format(
+                                "Tự động hủy do quá hạn giữ cọc %d ngày (vượt ngưỡng %d ngày) không đến nhận phòng (mất cọc)",
+                                overdueDays, DangKyThueServiceImpl.AUTO_FORFEIT_GRACE_DAYS));
+                        dangKyThueRepository.save(dk);
+
+                        if (phong != null && phong.getTrangThai() == TrangThaiPhong.DA_DAT
+                                && !dangKyThueRepository.existsByPhongIdAndTrangThaiAndIdNot(
+                                phong.getId(), TrangThaiDangKy.DA_COC, dk.getId())) {
+                            phong.setTrangThai(TrangThaiPhong.TRONG);
+                            phongRepository.save(phong);
+                        }
+
+                        String guestMsg = String.format(vnLocale,
+                                "Phiếu đặt cọc giữ phòng %s đã bị hệ thống tự động hủy do quá hạn giữ cọc %d ngày (hạn chót: %s, vượt quá %d ngày ân hạn) không đến nhận phòng. " +
+                                        "Khoản tiền cọc giữ chỗ %,d đ được ghi nhận mất cọc theo quy định và phòng %s đã được mở lại cho khách khác.",
+                                maPhong, overdueDays, deadline.format(VN_DATE_FMT),
+                                DangKyThueServiceImpl.AUTO_FORFEIT_GRACE_DAYS, depositAmount, maPhong);
+                        thongBaoService.notifyBookingStatusToGuest(dk, guestMsg, null);
+
+                        String mgrTitle = String.format("Tự động hủy cọc quá hạn: %s", bookingTag);
+                        String mgrBody = String.format(vnLocale,
+                                "Hệ thống đã tự động hủy phiếu đặt cọc #%d của khách %s (SĐT: %s) do quá hạn giữ cọc %d ngày (hạn chót: %s).\n" +
+                                        "• Kết quả xử lý cọc: Mất cọc (%,d đ)\n• Trạng thái phòng %s: Đã tự động mở lại TRỐNG.",
+                                dk.getId(), guestName, guestPhone, overdueDays,
+                                deadline.format(VN_DATE_FMT), depositAmount, maPhong);
+                        thongBaoService.notifySystemAlertToManagers("COC_TU_DONG_HUY", mgrTitle, mgrBody);
+
+                        autoForfeitedDepositsCount++;
+                        notificationsSent++;
+                    }
+                }
+            }
+        }
+
+        if (upcomingRemindersSent + autoInvoicesCreated + overdueInvoicesUpdated
+                + expiringContractsUpdated + expiredContractsUpdated
+                + expiringDepositsCount + overdueDepositsCount + autoForfeitedDepositsCount > 0) {
             String summaryTitle = String.format("Tổng hợp quét tự động ngày %s", today.format(VN_DATE_FMT));
             String summaryBody = String.format(
-                    "Kết quả rà soát hệ thống lúc %s:\n• Nhắc trước hạn (≤ 5 ngày): %d\n• Hóa đơn tự động lập mới: %d\n• Hóa đơn chuyển Quá hạn: %d\n• Hợp đồng chuyển Sắp hết hạn: %d\n• Hợp đồng chuyển Đã hết hạn: %d\n• Thông báo nhắc nhở đã phát hành: %d",
+                    "Kết quả rà soát hệ thống lúc %s:\n• Nhắc trước hạn (≤ 5 ngày): %d\n• Hóa đơn tự động lập mới: %d\n• Hóa đơn chuyển Quá hạn: %d\n• Hợp đồng chuyển Sắp hết hạn: %d\n• Hợp đồng chuyển Đã hết hạn: %d\n• Cọc sắp hết hạn (≤ 2 ngày): %d\n• Cọc quá hạn (1–3 ngày): %d\n• Cọc tự động hủy (mất cọc > 3 ngày): %d\n• Thông báo nhắc nhở đã phát hành: %d",
                     now.format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy")),
                     upcomingRemindersSent,
                     autoInvoicesCreated,
                     overdueInvoicesUpdated,
                     expiringContractsUpdated,
                     expiredContractsUpdated,
+                    expiringDepositsCount,
+                    overdueDepositsCount,
+                    autoForfeitedDepositsCount,
                     notificationsSent
             );
             thongBaoService.notifySystemAlertToManagers("HE_THONG_TU_DONG", summaryTitle, summaryBody);
         }
 
         String msg = String.format(
-                "Đã quét xong: nhắc trước hạn %d kỳ, tự động lập %d hóa đơn mới, %d hóa đơn quá hạn, %d hợp đồng sắp hết hạn, %d hợp đồng hết hạn, phát hành %d thông báo.",
-                upcomingRemindersSent, autoInvoicesCreated, overdueInvoicesUpdated, expiringContractsUpdated, expiredContractsUpdated, notificationsSent);
+                "Đã quét xong: nhắc trước hạn %d kỳ, tự động lập %d hóa đơn mới, %d hóa đơn quá hạn, %d hợp đồng sắp hết hạn, %d hợp đồng hết hạn, %d cọc sắp hết hạn, %d cọc quá hạn, %d cọc tự hủy, phát hành %d thông báo.",
+                upcomingRemindersSent, autoInvoicesCreated, overdueInvoicesUpdated,
+                expiringContractsUpdated, expiredContractsUpdated,
+                expiringDepositsCount, overdueDepositsCount, autoForfeitedDepositsCount,
+                notificationsSent);
 
         return AutomationRunResult.builder()
                 .upcomingRemindersSent(upcomingRemindersSent)
@@ -500,6 +631,9 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
                 .overdueInvoicesUpdated(overdueInvoicesUpdated)
                 .expiringContractsUpdated(expiringContractsUpdated)
                 .expiredContractsUpdated(expiredContractsUpdated)
+                .expiringDepositsCount(expiringDepositsCount)
+                .overdueDepositsCount(overdueDepositsCount)
+                .autoForfeitedDepositsCount(autoForfeitedDepositsCount)
                 .notificationsSent(notificationsSent)
                 .ranAt(now)
                 .message(msg)

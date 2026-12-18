@@ -3,15 +3,19 @@ package com.phongtro.service;
 import com.phongtro.dto.AutomationRunResult;
 import com.phongtro.dto.HoaDonRequest;
 import com.phongtro.dto.HoaDonResponse;
+import com.phongtro.entity.DangKyThue;
 import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
 import com.phongtro.entity.NguoiThue;
 import com.phongtro.entity.Phong;
 import com.phongtro.entity.ThanhToan;
+import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiPhong;
 import com.phongtro.enums.TrangThaiThanhToan;
+import com.phongtro.enums.XuLyCoc;
+import com.phongtro.repository.DangKyThueRepository;
 import com.phongtro.repository.HoaDonRepository;
 import com.phongtro.repository.HopDongRepository;
 import com.phongtro.repository.PhongRepository;
@@ -44,6 +48,7 @@ class SystemAutomationServiceTest {
     @Mock private ThanhToanRepository thanhToanRepository;
     @Mock private HopDongRepository hopDongRepository;
     @Mock private PhongRepository phongRepository;
+    @Mock private DangKyThueRepository dangKyThueRepository;
     @Mock private ThongBaoRepository thongBaoRepository;
     @Mock private ThongBaoService thongBaoService;
     @Mock private HoaDonService hoaDonService;
@@ -396,5 +401,77 @@ class SystemAutomationServiceTest {
 
         assertEquals(TrangThaiThanhToan.THAT_BAI, stale.getTrangThai());
         verify(thanhToanRepository).saveAll(List.of(stale));
+    }
+
+    @Test
+    @DisplayName("Đặt cọc còn <= 2 ngày (COC_SAP_HET_HAN) và quá hạn 1–3 ngày (COC_QUA_HAN) -> Cảnh báo, KHÔNG tự hủy")
+    void runDailyChecks_DepositExpiringAndGraceOverdue_WarnsWithoutCanceling() {
+        LocalDate today = LocalDate.now();
+        Phong phongDat1 = Phong.builder().id(10L).maPhong("A201").trangThai(TrangThaiPhong.DA_DAT).build();
+        Phong phongDat2 = Phong.builder().id(11L).maPhong("A202").trangThai(TrangThaiPhong.DA_DAT).build();
+
+        DangKyThue expiring = DangKyThue.builder()
+                .id(101L).phong(phongDat1).nguoiThue(khach)
+                .tienCoc(BigDecimal.valueOf(1500000))
+                .hanGiuCoc(today.plusDays(2))
+                .trangThai(TrangThaiDangKy.DA_COC).build();
+
+        DangKyThue overdueGrace = DangKyThue.builder()
+                .id(102L).phong(phongDat2).nguoiThue(khach)
+                .tienCoc(BigDecimal.valueOf(2000000))
+                .hanGiuCoc(today.minusDays(2))
+                .trangThai(TrangThaiDangKy.DA_COC).build();
+
+        when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
+        when(hopDongRepository.findAll()).thenReturn(Collections.emptyList());
+        when(dangKyThueRepository.findByTrangThai(TrangThaiDangKy.DA_COC))
+                .thenReturn(List.of(expiring, overdueGrace));
+        when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
+                anyString(), anyString(), any(LocalDateTime.class))).thenReturn(false);
+
+        AutomationRunResult result = automationService.runDailyChecks();
+
+        assertEquals(1, result.getExpiringDepositsCount());
+        assertEquals(1, result.getOverdueDepositsCount());
+        assertEquals(0, result.getAutoForfeitedDepositsCount());
+        assertEquals(TrangThaiDangKy.DA_COC, expiring.getTrangThai());
+        assertEquals(TrangThaiDangKy.DA_COC, overdueGrace.getTrangThai());
+        assertEquals(TrangThaiPhong.DA_DAT, phongDat2.getTrangThai());
+        verify(thongBaoService).notifySystemAlertToManagers(eq("COC_SAP_HET_HAN"), contains("Đơn #101"), anyString());
+        verify(thongBaoService).notifySystemAlertToManagers(eq("COC_QUA_HAN"), contains("Đơn #102"), anyString());
+        verify(thongBaoService, times(2)).notifyBookingStatusToGuest(any(DangKyThue.class), anyString(), isNull());
+    }
+
+    @Test
+    @DisplayName("Phương án B: Đặt cọc quá hạn > 3 ngày -> Tự động hủy DA_HUY, đánh dấu MAT_COC và trả phòng về TRONG")
+    void runDailyChecks_DepositOverdueMoreThan3Days_AutoForfeitsAndReleasesRoom() {
+        LocalDate today = LocalDate.now();
+        Phong phongDat = Phong.builder().id(12L).maPhong("B102").trangThai(TrangThaiPhong.DA_DAT).build();
+        DangKyThue expiredDeposit = DangKyThue.builder()
+                .id(103L).phong(phongDat).nguoiThue(khach)
+                .tienCoc(BigDecimal.valueOf(1800000))
+                .hanGiuCoc(today.minusDays(4))
+                .trangThai(TrangThaiDangKy.DA_COC).build();
+
+        when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
+        when(hopDongRepository.findAll()).thenReturn(Collections.emptyList());
+        when(dangKyThueRepository.findByTrangThai(TrangThaiDangKy.DA_COC))
+                .thenReturn(List.of(expiredDeposit));
+        when(dangKyThueRepository.existsByPhongIdAndTrangThaiAndIdNot(12L, TrangThaiDangKy.DA_COC, 103L))
+                .thenReturn(false);
+
+        AutomationRunResult result = automationService.runDailyChecks();
+
+        assertEquals(1, result.getAutoForfeitedDepositsCount());
+        assertEquals(TrangThaiDangKy.DA_HUY, expiredDeposit.getTrangThai());
+        assertEquals(XuLyCoc.MAT_COC, expiredDeposit.getXuLyCoc());
+        assertEquals(0, BigDecimal.valueOf(1800000).compareTo(expiredDeposit.getSoTienMatCoc()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(expiredDeposit.getSoTienHoanCoc()));
+        assertTrue(expiredDeposit.getLyDoHuy().contains("quá hạn giữ cọc 4 ngày"));
+        assertEquals(TrangThaiPhong.TRONG, phongDat.getTrangThai());
+        verify(dangKyThueRepository).save(expiredDeposit);
+        verify(phongRepository).save(phongDat);
+        verify(thongBaoService).notifyBookingStatusToGuest(eq(expiredDeposit), contains("tự động hủy"), isNull());
+        verify(thongBaoService).notifySystemAlertToManagers(eq("COC_TU_DONG_HUY"), contains("Đơn #103"), contains("Mất cọc"));
     }
 }

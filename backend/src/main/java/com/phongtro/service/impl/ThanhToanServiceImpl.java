@@ -408,6 +408,15 @@ public class ThanhToanServiceImpl implements ThanhToanService {
                     "Số tiền trên phiếu (%,d đ) lớn hơn số tiền còn nợ hiện tại của hóa đơn (%,d đ)!",
                     payment.getSoTien().longValue(), conLai.longValue()));
         }
+        long confirmedCount = thanhToanRepository.countConfirmedPaymentsByHoaDonId(hoaDon.getId());
+        if (confirmedCount >= HoaDonServiceImpl.MAX_PAYMENT_INSTALLMENTS - 1
+                && payment.getSoTien().compareTo(conLai) < 0) {
+            throw new BusinessException(String.format(
+                    "Hóa đơn %s đã thanh toán %d/%d đợt! Biên lai này (%,d đ) chưa đủ tất toán số tiền còn nợ (%,d đ) — vui lòng từ chối biên lai và yêu cầu khách đóng đủ Đợt %d/%d.",
+                    hoaDon.getMaHoaDon(), confirmedCount, HoaDonServiceImpl.MAX_PAYMENT_INSTALLMENTS,
+                    payment.getSoTien().longValue(), conLai.longValue(),
+                    HoaDonServiceImpl.MAX_PAYMENT_INSTALLMENTS, HoaDonServiceImpl.MAX_PAYMENT_INSTALLMENTS));
+        }
 
         NguoiDung reviewer = findCaller(reviewerEmail);
         String reviewerName = reviewer != null ? reviewer.getHoTen() : "Chủ trọ / Quản lý";
@@ -533,6 +542,14 @@ public class ThanhToanServiceImpl implements ThanhToanService {
                 throw new BusinessException("Bạn chỉ có thể thanh toán hóa đơn của phòng mình đang thuê!");
             }
         }
+
+        // Quy tắc chia tối đa 2 đợt cố định (Đợt 1 >= 20% tổng hóa đơn; Đợt 2 bắt buộc đóng đủ 100% còn lại)
+        long confirmedCount = thanhToanRepository.countConfirmedPaymentsByHoaDonId(hoaDon.getId());
+        long pendingCount = thanhToanRepository.countByHoaDonIdAndTrangThai(
+                hoaDon.getId(), TrangThaiThanhToan.CHO_XAC_NHAN);
+        BigDecimal pendingAmount = thanhToanRepository.sumPendingConfirmationByHoaDonId(hoaDon.getId());
+        HoaDonServiceImpl.validateInstallmentPolicy(
+                hoaDon, soTien, conLai, confirmedCount, pendingCount, pendingAmount, minAmount);
     }
 
     private NguoiThue findTenantForUser(NguoiDung user) {

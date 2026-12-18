@@ -3,10 +3,12 @@ package com.phongtro.config;
 import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
 import com.phongtro.enums.LoaiDienNuoc;
+import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiThanhToan;
 import com.phongtro.enums.VaiTro;
+import com.phongtro.enums.XuLyCoc;
 import com.phongtro.repository.*;
 import com.phongtro.service.HoaDonService;
 import com.phongtro.service.HopDongService;
@@ -60,6 +62,7 @@ public class DataInitializer implements CommandLineRunner {
         backfillPaymentStatuses();
         expireStaleVnpayTransactions();
         backfillMeterInvoiceLinks();
+        backfillBookingDepositDates();
         ensureRoomPhotosAndInterior();
         hopDongService.syncContractStatuses();
         hoaDonService.syncOverdueInvoices();
@@ -91,6 +94,42 @@ public class DataInitializer implements CommandLineRunner {
         }
         if (linkedCount > 0) {
             log.info("[DataInitializer] Đã liên kết {} bản ghi chỉ số điện nước cũ vào hóa đơn tương ứng.", linkedCount);
+        }
+    }
+
+    private void backfillBookingDepositDates() {
+        List<DangKyThue> depositedBookings = dangKyThueRepository.findByTrangThai(TrangThaiDangKy.DA_COC);
+        if (depositedBookings == null || depositedBookings.isEmpty()) {
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        int updatedCount = 0;
+        for (DangKyThue dk : depositedBookings) {
+            boolean changed = false;
+            if (dk.getNgayDatCoc() == null) {
+                dk.setNgayDatCoc(dk.getNgayDangKy() != null ? dk.getNgayDangKy() : today);
+                changed = true;
+            }
+            if (dk.getHanGiuCoc() == null) {
+                LocalDate expected = dk.getNgayDuKienNhan();
+                if (expected != null && !expected.isBefore(today)) {
+                    dk.setHanGiuCoc(expected);
+                } else {
+                    dk.setHanGiuCoc(today.plusDays(com.phongtro.service.impl.DangKyThueServiceImpl.DEFAULT_DEPOSIT_HOLD_DAYS));
+                }
+                changed = true;
+            }
+            if (dk.getXuLyCoc() == null) {
+                dk.setXuLyCoc(XuLyCoc.CHUA_XU_LY);
+                changed = true;
+            }
+            if (changed) {
+                dangKyThueRepository.save(dk);
+                updatedCount++;
+            }
+        }
+        if (updatedCount > 0) {
+            log.info("[DataInitializer] Đã bổ sung hạn giữ cọc mặc định cho {} phiếu đặt cọc cũ.", updatedCount);
         }
     }
 
