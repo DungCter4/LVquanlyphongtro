@@ -6,13 +6,8 @@ import {
   Button,
   Card,
   Col,
-  DatePicker,
   Form,
-  Input,
-  InputNumber,
-  Modal,
   Popconfirm,
-  Radio,
   Row,
   Space,
   Statistic,
@@ -43,11 +38,13 @@ import { TrangThaiDangKy, VaiTro, XuLyCoc } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
 import { formatDateTimeVN, formatDateVN, getTodayVNISO } from '../../utils/formatDate';
+import { formatCurrencyVND } from '../../utils/formatCurrency';
+import { DangKyDepositModal, MAX_DEPOSIT_HOLD_DAYS } from './DangKyDepositModal';
+import { DangKyExtendModal } from './DangKyExtendModal';
+import { DangKyCancelModal } from './DangKyCancelModal';
 
-const fmtVnd = (n?: number | null) => `${new Intl.NumberFormat('vi-VN').format(Number(n || 0))} đ`;
+const fmtVnd = (n?: number | null) => formatCurrencyVND(n);
 const DEFAULT_DEPOSIT_HOLD_DAYS = 7;
-const MAX_DEPOSIT_HOLD_DAYS = 30;
-const MAX_EXTEND_HOLD_DAYS = 60;
 const AUTO_FORFEIT_GRACE_DAYS = 3;
 
 export const DanhSachDangKyThue: React.FC = () => {
@@ -68,9 +65,6 @@ export const DanhSachDangKyThue: React.FC = () => {
   const [depositForm] = Form.useForm();
   const [extendForm] = Form.useForm();
   const [cancelForm] = Form.useForm();
-
-  const watchedXuLyCoc = Form.useWatch('xuLyCoc', cancelForm) as XuLyCoc | undefined;
-  const watchedHoanCoc = Form.useWatch('soTienHoanCoc', cancelForm) as number | undefined;
 
   const isManagerOrAdmin = role === VaiTro.ADMIN || role === VaiTro.QUAN_LY;
   const isStaffOrHigher = isManagerOrAdmin || role === VaiTro.NHAN_VIEN;
@@ -615,12 +609,6 @@ export const DanhSachDangKyThue: React.FC = () => {
     },
   ];
 
-  const isCancelDeposited = !!cancelItem && cancelItem.trangThai === TrangThaiDangKy.DA_COC && cancelItem.tienCoc > 0;
-  const remainingForfeitPreview =
-    isCancelDeposited && watchedXuLyCoc === XuLyCoc.HOAN_MOT_PHAN
-      ? Math.max(0, cancelItem.tienCoc - Number(watchedHoanCoc || 0))
-      : 0;
-
   return (
     <div>
       <div
@@ -777,226 +765,29 @@ export const DanhSachDangKyThue: React.FC = () => {
         />
       </Card>
 
-      {/* Modal Đặt cọc giữ phòng */}
-      <Modal
-        open={!!depositItem}
+      <DangKyDepositModal
+        depositItem={depositItem}
+        form={depositForm}
+        loading={actionLoading}
         onCancel={() => setDepositItem(null)}
-        footer={null}
-        destroyOnClose
-        title={`Nhận Tiền Cọc Giữ Phòng ${depositItem?.maPhong}`}
-      >
-        <Form form={depositForm} layout="vertical" onFinish={handleSaveDeposit}>
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 14, borderRadius: 8, fontSize: 12.5 }}
-            message="Quy định giữ cọc phòng"
-            description="Thời hạn giữ cọc mặc định 7 ngày (tối đa 30 ngày). Trước hạn 1–2 ngày hệ thống nhắc khách; quá hạn 1–3 ngày cảnh báo hàng ngày; quá hạn > 3 ngày không nhận phòng / không gia hạn sẽ tự động hủy đơn, tính mất cọc và mở lại phòng Trống."
-          />
-          <Form.Item
-            label="Số tiền cọc giữ chỗ (VNĐ)"
-            name="tienCoc"
-            rules={[{ required: true, message: 'Vui lòng nhập số tiền cọc!' }]}
-          >
-            <InputNumber
-              style={{ width: '100%' }}
-              min={1000}
-              step={100000}
-              formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-              parser={(val) => Number((val || '').replace(/,/g, '')) as unknown as 1000}
-            />
-          </Form.Item>
-          <Form.Item
-            label="Hạn chót giữ cọc (Ngày phải đến ký HĐ & nhận phòng)"
-            name="hanGiuCoc"
-            rules={[{ required: true, message: 'Vui lòng chọn hạn chót giữ cọc!' }]}
-          >
-            <DatePicker
-              style={{ width: '100%' }}
-              format="DD/MM/YYYY"
-              disabledDate={(current) => {
-                if (!current) return false;
-                const today = dayjs(getTodayVNISO());
-                return (
-                  current.isBefore(today, 'day') ||
-                  current.isAfter(today.add(MAX_DEPOSIT_HOLD_DAYS, 'day'), 'day')
-                );
-              }}
-            />
-          </Form.Item>
-          <Form.Item label="Ghi chú giữ phòng" name="ghiChu">
-            <Input.TextArea rows={2} placeholder="VD: Khách chuyển cọc giữ phòng, hẹn cuối tuần nhận phòng..." />
-          </Form.Item>
-          <div style={{ textAlign: 'right' }}>
-            <Space>
-              <Button onClick={() => setDepositItem(null)}>Đóng</Button>
-              <Button type="primary" htmlType="submit" loading={actionLoading}>
-                Xác nhận đặt cọc &amp; Giữ phòng
-              </Button>
-            </Space>
-          </div>
-        </Form>
-      </Modal>
+        onFinish={handleSaveDeposit}
+      />
 
-      {/* Modal Gia hạn giữ cọc (Admin / Quản lý) */}
-      <Modal
-        open={!!extendItem}
+      <DangKyExtendModal
+        extendItem={extendItem}
+        form={extendForm}
+        loading={actionLoading}
         onCancel={() => setExtendItem(null)}
-        footer={null}
-        destroyOnClose
-        title={`Gia Hạn Giữ Cọc — Phòng ${extendItem?.maPhong}`}
-      >
-        <Form form={extendForm} layout="vertical" onFinish={handleSaveExtend}>
-          <div
-            style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: 8,
-              padding: '10px 12px',
-              marginBottom: 14,
-              fontSize: 13,
-            }}
-          >
-            <div>
-              Khách hàng: <strong>{extendItem?.hoTen}</strong> ({extendItem?.soDienThoai})
-            </div>
-            <div>
-              Tiền cọc đang giữ: <strong style={{ color: '#7c3aed' }}>{fmtVnd(extendItem?.tienCoc)}</strong> • Hạn cũ:{' '}
-              <strong>{extendItem?.hanGiuCoc ? formatDateVN(extendItem.hanGiuCoc) : 'Chưa đặt'}</strong>
-            </div>
-          </div>
-          <Form.Item
-            label="Hạn giữ cọc mới (tối đa 60 ngày kể từ hôm nay)"
-            name="hanGiuCocMoi"
-            rules={[{ required: true, message: 'Vui lòng chọn hạn giữ cọc mới!' }]}
-          >
-            <DatePicker
-              style={{ width: '100%' }}
-              format="DD/MM/YYYY"
-              disabledDate={(current) => {
-                if (!current) return false;
-                const today = dayjs(getTodayVNISO());
-                const oldDeadline = extendItem?.hanGiuCoc ? dayjs(extendItem.hanGiuCoc) : null;
-                const maxDate = today.add(MAX_EXTEND_HOLD_DAYS, 'day');
-                if (current.isBefore(today, 'day') || current.isAfter(maxDate, 'day')) return true;
-                if (oldDeadline && !current.isAfter(oldDeadline, 'day')) return true;
-                return false;
-              }}
-            />
-          </Form.Item>
-          <Form.Item label="Ghi chú gia hạn" name="ghiChu">
-            <Input.TextArea rows={2} placeholder="VD: Khách bận công tác xin lùi ngày nhận phòng thêm 5 ngày..." />
-          </Form.Item>
-          <div style={{ textAlign: 'right' }}>
-            <Space>
-              <Button onClick={() => setExtendItem(null)}>Đóng</Button>
-              <Button type="primary" htmlType="submit" loading={actionLoading}>
-                Xác nhận gia hạn
-              </Button>
-            </Space>
-          </div>
-        </Form>
-      </Modal>
+        onFinish={handleSaveExtend}
+      />
 
-      {/* Modal Hủy / Xử lý cọc */}
-      <Modal
-        open={!!cancelItem}
+      <DangKyCancelModal
+        cancelItem={cancelItem}
+        form={cancelForm}
+        loading={actionLoading}
         onCancel={() => setCancelItem(null)}
-        footer={null}
-        destroyOnClose
-        title={
-          isCancelDeposited
-            ? `Xử Lý Tiền Cọc & Hủy Giữ Phòng ${cancelItem?.maPhong}`
-            : `Hủy Đơn Đăng Ký Phòng ${cancelItem?.maPhong}`
-        }
-      >
-        <Form form={cancelForm} layout="vertical" onFinish={handleSaveCancel}>
-          {isCancelDeposited && cancelItem && (
-            <>
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 14, borderRadius: 8 }}
-                message={`Phiếu này đang giữ ${fmtVnd(cancelItem.tienCoc)} tiền cọc phòng ${cancelItem.maPhong}`}
-                description="Sau khi xác nhận, đơn sẽ chuyển Đã hủy và phòng sẽ tự động mở lại trạng thái TRỐNG để cho khách khác thuê."
-              />
-              <Form.Item
-                label="Phương án xử lý tiền cọc"
-                name="xuLyCoc"
-                rules={[{ required: true, message: 'Vui lòng chọn phương án xử lý cọc!' }]}
-              >
-                <Radio.Group style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <Radio value={XuLyCoc.MAT_COC}>
-                    <strong>Tịch thu toàn bộ cọc ({fmtVnd(cancelItem.tienCoc)})</strong> — Khách tự hủy hoặc quá hạn không nhận phòng
-                  </Radio>
-                  <Radio value={XuLyCoc.HOAN_COC}>
-                    <strong>Hoàn 100% cọc ({fmtVnd(cancelItem.tienCoc)})</strong> — Chủ trọ đồng ý hoàn trả toàn bộ
-                  </Radio>
-                  <Radio value={XuLyCoc.HOAN_MOT_PHAN}>
-                    <strong>Hoàn một phần cọc</strong> — Chia phần hoàn khách và phần giữ lại
-                  </Radio>
-                </Radio.Group>
-              </Form.Item>
-              {watchedXuLyCoc === XuLyCoc.HOAN_MOT_PHAN && (
-                <Form.Item
-                  label="Số tiền hoàn lại cho khách (VNĐ)"
-                  name="soTienHoanCoc"
-                  rules={[
-                    { required: true, message: 'Vui lòng nhập số tiền hoàn cọc!' },
-                    {
-                      validator: (_, val) => {
-                        const num = Number(val || 0);
-                        if (num <= 0 || num >= cancelItem.tienCoc) {
-                          return Promise.reject(
-                            new Error(`Số tiền hoàn phải lớn hơn 0 và nhỏ hơn ${fmtVnd(cancelItem.tienCoc)}!`)
-                          );
-                        }
-                        return Promise.resolve();
-                      },
-                    },
-                  ]}
-                  extra={
-                    <span>
-                      Phần giữ lại (mất cọc): <strong style={{ color: '#dc2626' }}>{fmtVnd(remainingForfeitPreview)}</strong>
-                    </span>
-                  }
-                >
-                  <InputNumber
-                    style={{ width: '100%' }}
-                    min={1000}
-                    max={Math.max(1000, cancelItem.tienCoc - 1000)}
-                    step={100000}
-                    formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                    parser={(val) => Number((val || '').replace(/,/g, '')) as unknown as 1000}
-                  />
-                </Form.Item>
-              )}
-            </>
-          )}
-          <Form.Item
-            label="Lý do hủy / quyết toán cọc"
-            name="lyDoHuy"
-            rules={[{ required: true, message: 'Vui lòng nhập lý do hủy để thông báo cho khách!' }]}
-          >
-            <Input.TextArea
-              rows={3}
-              placeholder={
-                isCancelDeposited
-                  ? 'VD: Khách quá hạn không đến nhận phòng và không liên hệ gia hạn...'
-                  : 'VD: Khách đổi lịch, hoặc phòng đã được chốt cho khách khác...'
-              }
-            />
-          </Form.Item>
-          <div style={{ textAlign: 'right' }}>
-            <Space>
-              <Button onClick={() => setCancelItem(null)}>Đóng</Button>
-              <Button danger type="primary" htmlType="submit" loading={actionLoading}>
-                {isCancelDeposited ? 'Xác nhận xử lý cọc & Mở phòng' : 'Xác nhận hủy đơn'}
-              </Button>
-            </Space>
-          </div>
-        </Form>
-      </Modal>
+        onFinish={handleSaveCancel}
+      />
     </div>
   );
 };

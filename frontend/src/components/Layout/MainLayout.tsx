@@ -11,18 +11,14 @@ import {
   Input,
   Badge,
   Popover,
-  Modal,
   Empty,
   Typography,
   message,
   Alert,
-  Tabs,
   Form,
   Drawer,
   Grid,
   Tooltip,
-  Popconfirm,
-  Spin,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -40,23 +36,19 @@ import {
   SearchOutlined,
   BellOutlined,
   CheckOutlined,
-  ArrowRightOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SafetyCertificateOutlined,
   LockOutlined,
-  PhoneOutlined,
-  MailOutlined,
   CalendarOutlined,
-  DesktopOutlined,
-  DeleteOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
 import { authApi, PhienDangNhapItem, ThongBaoItem } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
-import { formatDateTimeVN } from '../../utils/formatDate';
+import { NotificationDetailModal } from './NotificationDetailModal';
+import { ProfileAccountModal } from './ProfileAccountModal';
 import { VaiTro } from '../../types';
 
 const { Header, Sider, Content } = Layout;
@@ -1174,420 +1166,40 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         </Content>
       </Layout>
 
-      {/* Modal chi tiết thông báo (hỗ trợ hiển thị đối chiếu Cũ → Mới) */}
-      <Modal
-        open={Boolean(selectedNotif)}
-        onCancel={() => setSelectedNotif(null)}
-        width={620}
-        title={
-          selectedNotif ? (
-            <Space size={8} wrap>
-              <Tag color={getNotifTypeMeta(selectedNotif.loai).color} style={{ margin: 0 }}>
-                {getNotifTypeMeta(selectedNotif.loai).label}
-              </Tag>
-              <span>{selectedNotif.tieuDe}</span>
-            </Space>
-          ) : null
-        }
-        footer={[
-          selectedNotif?.loai?.startsWith('HOP_DONG_') ? (
-            <Button
-              key="contract"
-              type="primary"
-              onClick={() => {
-                setSelectedNotif(null);
-                navigate('/hop-dong');
-              }}
-            >
-              Xem hợp đồng
-            </Button>
-          ) : null,
-          selectedNotif?.loai?.startsWith('THANH_TOAN_') ||
-          selectedNotif?.loai === 'NHAC_NO_HOA_DON' ||
-          selectedNotif?.loai === 'NHAC_SAP_DEN_HAN' ||
-          selectedNotif?.loai === 'HOA_DON_MOI' ||
-          selectedNotif?.loai === 'HOA_DON_DEN_HAN' ||
-          selectedNotif?.loai === 'CAP_NHAT_DIEN_NUOC_HOA_DON' ||
-          selectedNotif?.loai === 'CANH_BAO_THU_TIEN' ||
-          selectedNotif?.loai === 'HOA_DON_QUA_HAN' ? (
-            <Button
-              key="invoice"
-              type="primary"
-              onClick={() => {
-                setSelectedNotif(null);
-                navigate('/hoa-don');
-              }}
-            >
-              Xem &amp; Thanh toán hóa đơn
-            </Button>
-          ) : null,
-          selectedNotif?.loai?.startsWith('DANG_KY_THUE_') ? (
-            <Button
-              key="booking"
-              type="primary"
-              onClick={() => {
-                setSelectedNotif(null);
-                navigate(role === VaiTro.NGUOI_THUE ? '/xem-phong' : '/dang-ky-thue');
-              }}
-            >
-              {role === VaiTro.NGUOI_THUE ? 'Xem phòng trống' : 'Xem đơn đăng ký thuê'}
-            </Button>
-          ) : null,
-          <Button key="close" onClick={() => setSelectedNotif(null)}>
-            Đóng
-          </Button>,
-        ].filter(Boolean)}
-      >
-        {selectedNotif && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div
-              style={{
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: 8,
-                padding: '10px 14px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 8,
-                fontSize: 13,
-              }}
-            >
-              <span>
-                <strong>Người thực hiện:</strong> {selectedNotif.tenNguoiGui}
-              </span>
-              <span>
-                <strong>Thời gian:</strong> {selectedNotif.ngayGui}
-              </span>
-            </div>
+      <NotificationDetailModal
+        notif={selectedNotif}
+        role={role}
+        getNotifTypeMeta={getNotifTypeMeta}
+        onClose={() => setSelectedNotif(null)}
+        onNavigate={navigate}
+      />
 
-            {selectedNotif.noiDung
-              .split('\n')
-              .map((line) => line.trim())
-              .filter(Boolean)
-              .map((line, index) => {
-                const diffMatch = line.match(/^•\s*(.+?):\s*(.+?)\s*→\s*(.+)$/);
-                if (diffMatch) {
-                  const [, fieldLabel, oldVal, newVal] = diffMatch;
-                  return (
-                    <div
-                      key={index}
-                      style={{
-                        border: '1px solid #e2e8f0',
-                        borderRadius: 8,
-                        padding: '10px 12px',
-                        background: '#ffffff',
-                      }}
-                    >
-                      <div style={{ fontWeight: 600, fontSize: 13, color: '#0f172a', marginBottom: 6 }}>
-                        {fieldLabel}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: 6,
-                            background: '#fef2f2',
-                            border: '1px solid #fecaca',
-                            color: '#b91c1c',
-                            fontSize: 13,
-                          }}
-                        >
-                          Cũ: {oldVal}
-                        </span>
-                        <ArrowRightOutlined style={{ color: '#64748b' }} />
-                        <span
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: 6,
-                            background: '#ecfdf5',
-                            border: '1px solid #a7f3d0',
-                            color: '#047857',
-                            fontWeight: 700,
-                            fontSize: 13,
-                          }}
-                        >
-                          Mới: {newVal}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                }
-
-                const isNote = line.startsWith('Lưu ý:');
-                return (
-                  <div
-                    key={index}
-                    style={
-                      isNote
-                        ? {
-                            background: '#fffbeb',
-                            border: '1px solid #fde68a',
-                            borderRadius: 8,
-                            padding: '8px 12px',
-                            color: '#92400e',
-                            fontSize: 13,
-                          }
-                        : {
-                            color: '#334155',
-                            fontSize: 13,
-                            lineHeight: 1.5,
-                          }
-                    }
-                  >
-                    {line}
-                  </div>
-                );
-              })}
-          </div>
-        )}
-      </Modal>
-
-      {/* Modal Hồ sơ cá nhân & Đổi mật khẩu */}
-      <Modal
+      <ProfileAccountModal
         open={profileModalOpen}
-        onCancel={() => setProfileModalOpen(false)}
-        footer={null}
-        width={520}
-        destroyOnClose
-        title={
-          <Space size={8}>
-            <UserOutlined style={{ color: '#2563eb' }} />
-            <span>Tài Khoản &amp; Bảo Mật</span>
-          </Space>
-        }
-      >
-        <Tabs
-          activeKey={profileModalTab}
-          onChange={(k) => {
-            const nextTab = k as 'PROFILE' | 'PASSWORD' | 'SESSIONS';
-            setProfileModalTab(nextTab);
-            if (nextTab === 'SESSIONS') {
-              void loadMySessions();
-            }
-          }}
-          items={[
-            {
-              key: 'PROFILE',
-              label: (
-                <span>
-                  <UserOutlined style={{ marginRight: 6 }} />
-                  Hồ sơ cá nhân
-                </span>
-              ),
-              children: (
-                <Form form={profileForm} layout="vertical" onFinish={handleSaveProfile}>
-                  <div
-                    style={{
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: 10,
-                      padding: '10px 14px',
-                      marginBottom: 14,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 8,
-                    }}
-                  >
-                    <span>Vai trò hệ thống:</span>
-                    <Space>
-                      {getRoleBadge(role)}
-                      {user?.maPhong && <Tag color="geekblue">Phòng {user.maPhong}</Tag>}
-                    </Space>
-                  </div>
-
-                  <Form.Item label="Email đăng nhập" name="email">
-                    <Input prefix={<MailOutlined />} disabled />
-                  </Form.Item>
-
-                  <Form.Item
-                    label="Họ và tên"
-                    name="hoTen"
-                    rules={[{ required: true, message: 'Vui lòng nhập họ và tên!' }]}
-                  >
-                    <Input prefix={<UserOutlined />} placeholder="Nhập họ và tên hiển thị" />
-                  </Form.Item>
-
-                  <Form.Item label="Số điện thoại" name="soDienThoai">
-                    <Input prefix={<PhoneOutlined />} placeholder="VD: 0901234567" />
-                  </Form.Item>
-
-                  <div style={{ textAlign: 'right', marginTop: 12 }}>
-                    <Space>
-                      <Button onClick={() => setProfileModalOpen(false)}>Đóng</Button>
-                      <Button type="primary" htmlType="submit" loading={profileSaving}>
-                        Lưu thông tin
-                      </Button>
-                    </Space>
-                  </div>
-                </Form>
-              ),
-            },
-            {
-              key: 'PASSWORD',
-              label: (
-                <span>
-                  <LockOutlined style={{ marginRight: 6 }} />
-                  Đổi mật khẩu
-                </span>
-              ),
-              children: (
-                <Form form={passwordForm} layout="vertical" onFinish={handleChangePassword}>
-                  <Form.Item
-                    label="Mật khẩu hiện tại"
-                    name="matKhauCu"
-                    rules={[{ required: true, message: 'Vui lòng nhập mật khẩu hiện tại!' }]}
-                  >
-                    <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu đang dùng" />
-                  </Form.Item>
-
-                  <Form.Item
-                    label="Mật khẩu mới"
-                    name="matKhauMoi"
-                    rules={[
-                      { required: true, message: 'Vui lòng nhập mật khẩu mới!' },
-                      { min: 6, message: 'Mật khẩu mới phải có ít nhất 6 ký tự!' },
-                    ]}
-                  >
-                    <Input.Password prefix={<LockOutlined />} placeholder="Ít nhất 6 ký tự" />
-                  </Form.Item>
-
-                  <Form.Item
-                    label="Xác nhận mật khẩu mới"
-                    name="confirmPassword"
-                    dependencies={['matKhauMoi']}
-                    rules={[
-                      { required: true, message: 'Vui lòng xác nhận lại mật khẩu mới!' },
-                      ({ getFieldValue }) => ({
-                        validator(_, value) {
-                          if (!value || getFieldValue('matKhauMoi') === value) {
-                            return Promise.resolve();
-                          }
-                          return Promise.reject(new Error('Mật khẩu xác nhận không khớp!'));
-                        },
-                      }),
-                    ]}
-                  >
-                    <Input.Password prefix={<LockOutlined />} placeholder="Nhập lại mật khẩu mới" />
-                  </Form.Item>
-
-                  <div style={{ textAlign: 'right', marginTop: 12 }}>
-                    <Space>
-                      <Button onClick={() => setProfileModalOpen(false)}>Đóng</Button>
-                      <Button type="primary" htmlType="submit" loading={passwordSaving}>
-                        Cập nhật mật khẩu
-                      </Button>
-                    </Space>
-                  </div>
-                </Form>
-              ),
-            },
-            {
-              key: 'SESSIONS',
-              label: (
-                <span>
-                  <DesktopOutlined style={{ marginRight: 6 }} />
-                  Phiên đăng nhập
-                </span>
-              ),
-              children: (
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      marginBottom: 12,
-                      flexWrap: 'wrap',
-                      gap: 8,
-                    }}
-                  >
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Access Token: 15 phút • Refresh Token: 7 ngày
-                    </Text>
-                    <Popconfirm
-                      title="Đăng xuất khỏi tất cả thiết bị?"
-                      description="Mọi phiên đăng nhập (bao gồm cả thiết bị hiện tại) sẽ bị thu hồi ngay."
-                      okText="Đăng xuất tất cả"
-                      cancelText="Hủy"
-                      okButtonProps={{ danger: true }}
-                      onConfirm={handleLogoutAllDevices}
-                    >
-                      <Button danger size="small" loading={loggingOutAll}>
-                        Đăng xuất tất cả thiết bị
-                      </Button>
-                    </Popconfirm>
-                  </div>
-
-                  {sessionsLoading ? (
-                    <div style={{ textAlign: 'center', padding: '24px 0' }}>
-                      <Spin />
-                    </div>
-                  ) : sessions.length === 0 ? (
-                    <Empty
-                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description="Không tìm thấy phiên đăng nhập nào đang hoạt động"
-                    />
-                  ) : (
-                    <div style={{ maxHeight: 320, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {sessions.map((s) => (
-                        <div
-                          key={s.id}
-                          style={{
-                            padding: '10px 12px',
-                            borderRadius: 10,
-                            border: s.phienHienTai ? '1px solid #86efac' : '1px solid #e2e8f0',
-                            background: s.phienHienTai ? '#f0fdf4' : '#f8fafc',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 10,
-                          }}
-                        >
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <DesktopOutlined style={{ color: '#2563eb' }} />
-                              <strong style={{ fontSize: 13 }}>{s.thietBi || 'Trình duyệt Web'}</strong>
-                              {s.phienHienTai && <Tag color="green" style={{ margin: 0 }}>Phiên hiện tại</Tag>}
-                              {s.ghiNho && <Tag color="blue" style={{ margin: 0 }}>Ghi nhớ 7 ngày</Tag>}
-                            </div>
-                            <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                              IP: {s.diaChiIp || '-'} • Hoạt động cuối: {formatDateTimeVN(s.lanDungCuoi)}
-                            </div>
-                            <div style={{ fontSize: 11, color: '#94a3b8' }}>
-                              Hết hạn: {formatDateTimeVN(s.ngayHetHan)}
-                            </div>
-                          </div>
-
-                          {!s.phienHienTai && (
-                            <Popconfirm
-                              title="Thu hồi phiên đăng nhập này?"
-                              okText="Thu hồi"
-                              cancelText="Hủy"
-                              onConfirm={() => handleRevokeSession(s.id)}
-                            >
-                              <Button
-                                size="small"
-                                danger
-                                icon={<DeleteOutlined />}
-                                loading={revokingId === s.id}
-                              >
-                                Thu hồi
-                              </Button>
-                            </Popconfirm>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ),
-            },
-          ]}
-        />
-      </Modal>
+        activeTab={profileModalTab}
+        role={role}
+        maPhong={user?.maPhong}
+        profileForm={profileForm}
+        passwordForm={passwordForm}
+        profileSaving={profileSaving}
+        passwordSaving={passwordSaving}
+        sessions={sessions}
+        sessionsLoading={sessionsLoading}
+        revokingId={revokingId}
+        loggingOutAll={loggingOutAll}
+        getRoleBadge={getRoleBadge}
+        onClose={() => setProfileModalOpen(false)}
+        onChangeTab={(nextTab) => {
+          setProfileModalTab(nextTab);
+          if (nextTab === 'SESSIONS') {
+            void loadMySessions();
+          }
+        }}
+        onSaveProfile={handleSaveProfile}
+        onChangePassword={handleChangePassword}
+        onRevokeSession={handleRevokeSession}
+        onLogoutAllDevices={handleLogoutAllDevices}
+      />
     </Layout>
   );
 };

@@ -61,9 +61,10 @@ import {
 import { DashboardThongKe, dashboardApi } from '../api/services';
 import { useData } from '../contexts/DataContext';
 import { TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong } from '../types';
+import { MonthlyRow, RoomComparisonRow, cardSurfaceStyle, formatVND } from './dashboard/dashboardTypes';
+import { DashboardOperationsTab } from './dashboard/DashboardOperationsTab';
+import { DashboardDetailModal } from './dashboard/DashboardDetailModal';
 import { formatDateVN } from '../utils/formatDate';
-
-const formatVND = (val: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(val || 0))} đ`;
 
 const formatShortVND = (val: number) => {
   const abs = Math.abs(val);
@@ -113,13 +114,6 @@ const WaterDropIcon: React.FC<{ style?: React.CSSProperties }> = ({ style }) => 
     <path d="M12 2.5C12 2.5 5.5 10.2 5.5 14.5C5.5 18.09 8.41 21 12 21C15.59 21 18.5 18.09 18.5 14.5C18.5 10.2 12 2.5 12 2.5ZM9.6 16.5C8.9 15.8 8.6 14.7 8.8 13.5C8.9 12.95 9.65 13 9.75 13.55C9.9 14.4 10.2 15.1 10.8 15.6C11.2 15.95 10.05 16.9 9.6 16.5Z" />
   </svg>
 );
-
-const cardSurfaceStyle: React.CSSProperties = {
-  background: '#ffffff',
-  borderRadius: 16,
-  border: '1px solid #eef2f6',
-  boxShadow: '0 2px 10px rgba(15, 23, 42, 0.03)',
-};
 
 type CategoryKey = 'TIEN_PHONG' | 'TIEN_DIEN' | 'TIEN_NUOC' | 'TIEN_DICH_VU' | 'SUA_CHUA';
 
@@ -338,45 +332,6 @@ const CollectionSemiGauge: React.FC<{ percent: number; hasInvoices: boolean }> =
     </div>
   );
 };
-
-interface MonthlyRow {
-  key: string;
-  label: string;
-  thang: number;
-  nam: number;
-  tienPhong: number;
-  tienDien: number;
-  tienNuoc: number;
-  tienDichVu: number;
-  tienSuaChuaKhach: number;
-  tongPhaiThu: number;
-  daThu: number;
-  conNo: number;
-  chiBaoTriChuTro: number;
-  dongTienRong: number;
-  tyLeThu: number;
-  soHoaDon: number;
-}
-
-interface RoomComparisonRow {
-  key: number;
-  phongId: number;
-  maPhong: string;
-  tenKhu: string;
-  trangThai: TrangThaiPhong;
-  tienPhong: number;
-  tienDien: number;
-  tienNuoc: number;
-  dienNuoc: number;
-  tienDichVu: number;
-  tienSuaChuaKhach: number;
-  tongSuaChua: number;
-  tongPhaiThu: number;
-  daThu: number;
-  conNo: number;
-  chiBaoTriChuTro: number;
-  soHoaDon: number;
-}
 
 export const AdminFinancialDashboard: React.FC<{
   dashboardStats: DashboardThongKe | null;
@@ -2722,357 +2677,26 @@ export const AdminFinancialDashboard: React.FC<{
           </Row>
         </div>
       ) : (
-        /* ===============================================================
-           TAB 2: VẬN HÀNH & PHÒNG TRỌ
-           =============================================================== */
-        <div>
-          <Row gutter={[16, 16]} style={{ marginBottom: 20 }}>
-            <Col xs={24} sm={12} lg={6}>
-              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>TỔNG SỐ PHÒNG</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#0f172a', marginTop: 6 }}>
-                  {kpi.totalRooms} phòng
-                </div>
-                <Progress percent={kpi.occupancyRate} size="small" strokeColor="#2563eb" style={{ marginTop: 8 }} />
-                <div style={{ fontSize: 12, color: '#64748b' }}>Tỷ lệ lấp đầy: {kpi.occupancyRate}%</div>
-              </Card>
-            </Col>
-
-            <Col xs={24} sm={12} lg={6}>
-              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>PHÒNG ĐANG THUÊ</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#2563eb', marginTop: 6 }}>
-                  {kpi.occupiedRooms} phòng
-                </div>
-                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
-                  Đã cọc chờ nhận: <Tag color="purple">{kpi.reservedRooms} phòng</Tag>
-                </div>
-              </Card>
-            </Col>
-
-            <Col xs={24} sm={12} lg={6}>
-              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>PHÒNG ĐANG TRỐNG</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#10b981', marginTop: 6 }}>
-                  {kpi.vacantRooms} phòng
-                </div>
-                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
-                  Sẵn sàng đón khách vào ở ngay
-                </div>
-              </Card>
-            </Col>
-
-            <Col xs={24} sm={12} lg={6}>
-              <Card bordered={false} style={{ ...cardSurfaceStyle, height: '100%' }}>
-                <div style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>ĐANG SỬA CHỮA / BẢO TRÌ</div>
-                <div style={{ fontSize: 24, fontWeight: 800, color: '#f97316', marginTop: 6 }}>
-                  {kpi.repairingRooms} phòng
-                </div>
-                <div style={{ marginTop: 10, fontSize: 12, color: '#64748b' }}>
-                  Cần nghiệm thu trước khi mở thuê
-                </div>
-              </Card>
-            </Col>
-          </Row>
-
-          <Card bordered={false} style={{ ...cardSurfaceStyle, marginBottom: 20 }} title="Thao Tác Nghiệp Vụ Nhanh">
-            <Row gutter={[16, 16]}>
-              <Col xs={12} sm={6}>
-                <Button
-                  block
-                  size="large"
-                  icon={<HomeOutlined style={{ color: '#2563eb' }} />}
-                  onClick={() => navigate('/phong')}
-                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-                >
-                  Xem phòng trọ
-                </Button>
-              </Col>
-              <Col xs={12} sm={6}>
-                <Button
-                  block
-                  size="large"
-                  icon={<WalletOutlined style={{ color: '#059669' }} />}
-                  onClick={() => navigate('/hoa-don')}
-                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-                >
-                  Hóa đơn & Thu tiền
-                </Button>
-              </Col>
-              <Col xs={12} sm={6}>
-                <Button
-                  block
-                  size="large"
-                  icon={<ThunderboltOutlined style={{ color: '#d97706' }} />}
-                  onClick={() => navigate('/dien-nuoc')}
-                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-                >
-                  Ghi chỉ số điện nước
-                </Button>
-              </Col>
-              <Col xs={12} sm={6}>
-                <Button
-                  block
-                  size="large"
-                  icon={<ToolOutlined style={{ color: '#dc2626' }} />}
-                  onClick={() => navigate('/sua-chua')}
-                  style={{ height: 48, borderRadius: 10, fontWeight: 600 }}
-                >
-                  Báo hỏng & Sửa chữa
-                </Button>
-              </Col>
-            </Row>
-          </Card>
-
-          <Card
-            bordered={false}
-            title={
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <span>Sơ Đồ Trạng Thái Phòng Trọ Trực Quan</span>
-                <Space size="middle" wrap>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#10b981', marginRight: 4 }} />
-                    Trống
-                  </span>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#3b82f6', marginRight: 4 }} />
-                    Đang thuê
-                  </span>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#8b5cf6', marginRight: 4 }} />
-                    Đã đặt
-                  </span>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#f97316', marginRight: 4 }} />
-                    Sửa chữa
-                  </span>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#eab308', marginRight: 4 }} />
-                    Chờ thanh lý
-                  </span>
-                  <span style={{ fontSize: 12 }}>
-                    <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: '#ef4444', marginRight: 4 }} />
-                    Ngưng dùng
-                  </span>
-                </Space>
-              </div>
-            }
-            style={{ ...cardSurfaceStyle, marginBottom: 20 }}
-            extra={
-              <Button type="link" onClick={() => navigate('/phong')}>
-                Xem danh sách phòng <ArrowRightOutlined />
-              </Button>
-            }
-          >
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
-              {scopedPhongs.map((p) => {
-                const color = getStatusColor(p.trangThai);
-                return (
-                  <div
-                    key={p.id}
-                    onClick={() => navigate('/phong')}
-                    style={{
-                      border: `2px solid ${color}`,
-                      borderRadius: 12,
-                      padding: '12px 14px',
-                      background: '#fff',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: 16, color: '#1e293b' }}>{p.maPhong}</strong>
-                      <Tag color={color} style={{ margin: 0, fontWeight: 500, fontSize: 11 }}>
-                        {getStatusText(p.trangThai)}
-                      </Tag>
-                    </div>
-                    <div style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
-                      {p.tenKhu} - Tầng {p.tang}
-                    </div>
-                    <div style={{ marginTop: 4, fontWeight: 600, color: '#0f172a', fontSize: 13 }}>
-                      {formatVND(p.giaThue)}/tháng
-                    </div>
-                    {(p.danhSachNguoiO && p.danhSachNguoiO.length > 0) ||
-                    (p.nguoiDangO && p.nguoiDangO.length > 0) ? (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          fontSize: 11,
-                          color: '#3b82f6',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {p.nguoiDaiDienTen
-                          ? `👑 ${p.nguoiDaiDienTen} (${p.danhSachNguoiO?.length || p.nguoiDangO?.length || 1}/${p.soNguoiToiDa})`
-                          : `👤 ${p.nguoiDangO?.join(', ')}`}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-
-          <Card
-            bordered={false}
-            title="Hợp Đồng Cần Chú Ý (Sắp Hết Hạn / Quá Hạn Chưa Thanh Lý)"
-            style={cardSurfaceStyle}
-            extra={
-              <Button type="link" onClick={() => navigate('/hop-dong')}>
-                Xem tất cả hợp đồng <ArrowRightOutlined />
-              </Button>
-            }
-          >
-            <Table
-              dataSource={attentionContracts}
-              columns={contractColumns}
-              rowKey="id"
-              pagination={false}
-              size="middle"
-              locale={{
-                emptyText: 'Hiện không có hợp đồng nào sắp hết hạn hoặc quá hạn cần thanh lý',
-              }}
-            />
-          </Card>
-        </div>
+        <DashboardOperationsTab
+          kpi={kpi}
+          scopedPhongs={scopedPhongs}
+          attentionContracts={attentionContracts}
+          contractColumns={contractColumns}
+          getStatusColor={getStatusColor}
+          getStatusText={getStatusText}
+          onNavigate={navigate}
+        />
       )}
 
-      {/* Modal Bảng đối chiếu tài chính chi tiết theo Tháng & Phòng */}
-      <Modal
+      <DashboardDetailModal
         open={detailModalOpen}
-        onCancel={() => setDetailModalOpen(false)}
-        footer={null}
-        width="min(1160px, 94vw)"
-        centered
-        styles={{ body: { maxHeight: '78vh', overflowY: 'auto' } }}
-        title={
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 10,
-              paddingRight: 28,
-            }}
-          >
-            <span>Bảng Đối Chiếu Thu – Chi – Công Nợ Chi Tiết</span>
-            <Button
-              size="small"
-              icon={<DownloadOutlined />}
-              onClick={handleExportCSV}
-              disabled={monthlyTableDesc.length === 0}
-            >
-              Xuất báo cáo CSV
-            </Button>
-          </div>
-        }
-      >
-        <Tabs
-          defaultActiveKey="MONTH"
-          items={[
-            {
-              key: 'MONTH',
-              label: `Tổng hợp theo Tháng (${monthlyTableDesc.length} kỳ)`,
-              children: (
-                <Table
-                  columns={monthlyColumns}
-                  dataSource={monthlyTableDesc}
-                  rowKey="key"
-                  pagination={{
-                    defaultPageSize: 5,
-                    showSizeChanger: true,
-                    pageSizeOptions: ['5', '8', '10', '20'],
-                    size: 'small',
-                    showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} kỳ`,
-                  }}
-                  scroll={{ x: 'max-content' }}
-                  size="small"
-                  summary={(pageData) => {
-                    if (pageData.length === 0) return null;
-                    const sum = monthlyTableDesc.reduce(
-                      (acc, r) => ({
-                        tienPhong: acc.tienPhong + r.tienPhong,
-                        tienDien: acc.tienDien + r.tienDien,
-                        tienNuoc: acc.tienNuoc + r.tienNuoc,
-                        tienDichVu: acc.tienDichVu + r.tienDichVu,
-                        suaChuaKhach: acc.suaChuaKhach + r.tienSuaChuaKhach,
-                        tongPhaiThu: acc.tongPhaiThu + r.tongPhaiThu,
-                        daThu: acc.daThu + r.daThu,
-                        conNo: acc.conNo + r.conNo,
-                        baoTri: acc.baoTri + r.chiBaoTriChuTro,
-                        rong: acc.rong + r.dongTienRong,
-                      }),
-                      {
-                        tienPhong: 0,
-                        tienDien: 0,
-                        tienNuoc: 0,
-                        tienDichVu: 0,
-                        suaChuaKhach: 0,
-                        tongPhaiThu: 0,
-                        daThu: 0,
-                        conNo: 0,
-                        baoTri: 0,
-                        rong: 0,
-                      }
-                    );
-                    const rate =
-                      sum.tongPhaiThu > 0 ? Math.round((sum.daThu / sum.tongPhaiThu) * 1000) / 10 : 0;
-                    return (
-                      <Table.Summary.Row style={{ background: '#f8fafc', fontWeight: 700 }}>
-                        <Table.Summary.Cell index={0}>Tổng cộng</Table.Summary.Cell>
-                        <Table.Summary.Cell index={1} align="right">{formatVND(sum.tienPhong)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={2} align="right">{formatVND(sum.tienDien)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={3} align="right">{formatVND(sum.tienNuoc)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={4} align="right">{formatVND(sum.tienDichVu)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={5} align="right">{formatVND(sum.suaChuaKhach)}</Table.Summary.Cell>
-                        <Table.Summary.Cell index={6} align="right">
-                          <span style={{ color: '#1d4ed8' }}>{formatVND(sum.tongPhaiThu)}</span>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={7} align="right">
-                          <span style={{ color: '#059669' }}>{formatVND(sum.daThu)}</span>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={8} align="right">
-                          <span style={{ color: '#dc2626' }}>{formatVND(sum.conNo)}</span>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={9} align="right">
-                          <span style={{ color: '#ea580c' }}>{formatVND(sum.baoTri)}</span>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={10} align="right">
-                          <span style={{ color: '#7c3aed' }}>{formatVND(sum.rong)}</span>
-                        </Table.Summary.Cell>
-                        <Table.Summary.Cell index={11} align="center">{rate}%</Table.Summary.Cell>
-                      </Table.Summary.Row>
-                    );
-                  }}
-                />
-              ),
-            },
-            {
-              key: 'ROOM',
-              label: `Đối chiếu theo Phòng (${roomComparisonRows.length} phòng)`,
-              children: (
-                <Table
-                  columns={roomColumns}
-                  dataSource={roomComparisonRows}
-                  rowKey="key"
-                  pagination={{
-                    defaultPageSize: 5,
-                    showSizeChanger: true,
-                    pageSizeOptions: ['5', '8', '10', '20'],
-                    size: 'small',
-                    showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} phòng`,
-                  }}
-                  scroll={{ x: 'max-content' }}
-                  size="small"
-                />
-              ),
-            },
-          ]}
-        />
-      </Modal>
+        monthlyTableDesc={monthlyTableDesc}
+        monthlyColumns={monthlyColumns}
+        roomComparisonRows={roomComparisonRows}
+        roomColumns={roomColumns}
+        onClose={() => setDetailModalOpen(false)}
+        onExportCSV={handleExportCSV}
+      />
     </div>
   );
 };
