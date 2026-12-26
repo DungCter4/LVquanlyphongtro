@@ -98,6 +98,14 @@ public class ThanhToanController {
         return ResponseEntity.ok(thanhToanService.rejectPayment(id, request.getLyDo(), reviewerEmail));
     }
 
+    @DeleteMapping("/api/thanh-toan/{id}/huy-cho-duyet")
+    public ResponseEntity<ThanhToanResponse> cancelPendingReceipt(
+            @PathVariable Long id,
+            Authentication auth) {
+        String userEmail = auth != null ? auth.getName() : null;
+        return ResponseEntity.ok(thanhToanService.cancelPendingReceipt(id, userEmail));
+    }
+
     @GetMapping("/api/uploads/receipts/{filename:.+}")
     public ResponseEntity<Resource> serveReceiptImage(@PathVariable String filename) {
         if (filename == null || filename.contains("..") || filename.contains("/") || filename.contains("\\")) {

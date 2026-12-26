@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -42,6 +43,8 @@ public class HopDongServiceImpl implements HopDongService {
     private final PhongRepository phongRepository;
     private final NguoiThueRepository nguoiThueRepository;
     private final HoaDonRepository hoaDonRepository;
+    private final ChiSoDienNuocRepository chiSoDienNuocRepository;
+    private final YeuCauSuaChuaRepository yeuCauSuaChuaRepository;
     private final ThanhToanRepository thanhToanRepository;
     private final TraPhongRepository traPhongRepository;
     private final DangKyThueRepository dangKyThueRepository;
@@ -235,6 +238,122 @@ public class HopDongServiceImpl implements HopDongService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public ThanhLyPreviewResponse previewThanhLy(Long id) {
+        HopDong hopDong = hopDongRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Hợp đồng", id));
+
+        BigDecimal congNoHoaDon = calculateUnpaidInvoiceDebt(id);
+        UnbilledSettlementBundle bundle = collectUnbilledItems(hopDong);
+        BigDecimal tongCongNoQuyetToan = congNoHoaDon.add(bundle.tongKhoanTreo);
+
+        return ThanhLyPreviewResponse.builder()
+                .hopDongId(hopDong.getId())
+                .maHopDong(hopDong.getMaHopDong())
+                .maPhong(hopDong.getPhong() != null ? hopDong.getPhong().getMaPhong() : "")
+                .tienCoc(hopDong.getTienCoc() != null ? hopDong.getTienCoc() : BigDecimal.ZERO)
+                .congNoHoaDon(congNoHoaDon)
+                .tienDienChuaLapHoaDon(bundle.tienDien)
+                .tienNuocChuaLapHoaDon(bundle.tienNuoc)
+                .tienSuaChuaChuaLapHoaDon(bundle.tienSuaChua)
+                .tongKhoanTreo(bundle.tongKhoanTreo)
+                .tongCongNoQuyetToan(tongCongNoQuyetToan)
+                .danhSachKhoanTreo(bundle.descriptions)
+                .build();
+    }
+
+    private BigDecimal calculateUnpaidInvoiceDebt(Long hopDongId) {
+        List<HoaDon> unpaidInvoices = hoaDonRepository.findByHopDongIdAndTrangThaiIn(hopDongId, UNPAID_INVOICE_STATUSES);
+        BigDecimal congNo = BigDecimal.ZERO;
+        if (unpaidInvoices != null) {
+            for (HoaDon hd : unpaidInvoices) {
+                BigDecimal daTra = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
+                if (daTra == null) daTra = BigDecimal.ZERO;
+                BigDecimal conLai = hd.getTongTien().subtract(daTra);
+                if (conLai.compareTo(BigDecimal.ZERO) > 0) {
+                    congNo = congNo.add(conLai);
+                }
+            }
+        }
+        return congNo;
+    }
+
+    private static class UnbilledSettlementBundle {
+        final List<ChiSoDienNuoc> meters = new ArrayList<>();
+        final List<YeuCauSuaChua> repairs = new ArrayList<>();
+        final List<String> descriptions = new ArrayList<>();
+        BigDecimal tienDien = BigDecimal.ZERO;
+        BigDecimal tienNuoc = BigDecimal.ZERO;
+        BigDecimal tienSuaChua = BigDecimal.ZERO;
+        BigDecimal tongKhoanTreo = BigDecimal.ZERO;
+    }
+
+    private UnbilledSettlementBundle collectUnbilledItems(HopDong hopDong) {
+        UnbilledSettlementBundle bundle = new UnbilledSettlementBundle();
+        if (hopDong == null || hopDong.getPhong() == null) {
+            return bundle;
+        }
+        Long phongId = hopDong.getPhong().getId();
+        YearMonth startYm = hopDong.getNgayBatDau() != null ? YearMonth.from(hopDong.getNgayBatDau()) : null;
+
+        if (chiSoDienNuocRepository != null) {
+            List<ChiSoDienNuoc> unbilledMeters = chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(phongId);
+            if (unbilledMeters != null) {
+                for (ChiSoDienNuoc cs : unbilledMeters) {
+                    if (cs.getThanhTien() == null || cs.getThanhTien().compareTo(BigDecimal.ZERO) <= 0) {
+                        continue;
+                    }
+                    if (startYm != null && cs.getNam() != null && cs.getThang() != null
+                            && YearMonth.of(cs.getNam(), cs.getThang()).isBefore(startYm)) {
+                        continue;
+                    }
+                    bundle.meters.add(cs);
+                    if (cs.getLoai() == LoaiDienNuoc.DIEN) {
+                        bundle.tienDien = bundle.tienDien.add(cs.getThanhTien());
+                        bundle.descriptions.add(String.format("Tiền điện T%02d/%d (%s - %s = %s kWh): %s",
+                                cs.getThang(), cs.getNam(),
+                                cs.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                cs.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                cs.getSoTieuThu().stripTrailingZeros().toPlainString(),
+                                formatVnd(cs.getThanhTien())));
+                    } else {
+                        bundle.tienNuoc = bundle.tienNuoc.add(cs.getThanhTien());
+                        bundle.descriptions.add(String.format("Tiền nước T%02d/%d (%s - %s = %s m³): %s",
+                                cs.getThang(), cs.getNam(),
+                                cs.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                cs.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                cs.getSoTieuThu().stripTrailingZeros().toPlainString(),
+                                formatVnd(cs.getThanhTien())));
+                    }
+                }
+            }
+        }
+
+        if (yeuCauSuaChuaRepository != null) {
+            List<YeuCauSuaChua> unbilledRepairs = yeuCauSuaChuaRepository
+                    .findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
+                            phongId, "KHACH_THUE", TrangThaiSuaChua.DA_SUA);
+            if (unbilledRepairs != null) {
+                for (YeuCauSuaChua yc : unbilledRepairs) {
+                    if (yc.getChiPhi() == null || yc.getChiPhi().compareTo(BigDecimal.ZERO) <= 0) {
+                        continue;
+                    }
+                    bundle.repairs.add(yc);
+                    bundle.tienSuaChua = bundle.tienSuaChua.add(yc.getChiPhi());
+                    String tenThietBi = (yc.getTenThietBi() != null && !yc.getTenThietBi().isBlank())
+                            ? " - " + yc.getTenThietBi()
+                            : "";
+                    bundle.descriptions.add(String.format("Sửa chữa %s%s: %s",
+                            yc.getMaYeuCau(), tenThietBi, formatVnd(yc.getChiPhi())));
+                }
+            }
+        }
+
+        bundle.tongKhoanTreo = bundle.tienDien.add(bundle.tienNuoc).add(bundle.tienSuaChua);
+        return bundle;
+    }
+
+    @Override
     @Transactional
     public ThanhLyHopDongResponse thanhLy(Long id, ThanhLyHopDongRequest request) {
         HopDong hopDong = hopDongRepository.findById(id)
@@ -267,17 +386,96 @@ public class HopDongServiceImpl implements HopDongService {
             }
         }
 
-        // 1. Tính tổng công nợ thực tế từ tất cả hóa đơn chưa trả đủ của hợp đồng này
-        List<HoaDon> unpaidInvoices = hoaDonRepository.findByHopDongIdAndTrangThaiIn(id, UNPAID_INVOICE_STATUSES);
-        BigDecimal congNo = BigDecimal.ZERO;
+        // 1. Tính tổng công nợ hóa đơn cũ + tự động gom & chốt hóa đơn quyết toán cho điện/nước & sửa chữa còn treo
+        List<HoaDon> unpaidInvoices = new ArrayList<>();
+        List<HoaDon> foundUnpaid = hoaDonRepository.findByHopDongIdAndTrangThaiIn(id, UNPAID_INVOICE_STATUSES);
+        if (foundUnpaid != null) {
+            unpaidInvoices.addAll(foundUnpaid);
+        }
+        BigDecimal congNoHoaDonCu = BigDecimal.ZERO;
         for (HoaDon hd : unpaidInvoices) {
             BigDecimal daTra = thanhToanRepository.sumSoTienByHoaDonId(hd.getId());
             if (daTra == null) daTra = BigDecimal.ZERO;
             BigDecimal conLai = hd.getTongTien().subtract(daTra);
             if (conLai.compareTo(BigDecimal.ZERO) > 0) {
-                congNo = congNo.add(conLai);
+                congNoHoaDonCu = congNoHoaDonCu.add(conLai);
             }
         }
+
+        // 1.1. Tự động gom các chỉ số điện nước (hoa_don_id == null) và phiếu sửa chữa KHACH_THUE + DA_SUA còn treo
+        UnbilledSettlementBundle unbilledBundle = collectUnbilledItems(hopDong);
+        BigDecimal khoanTreoQuyetToan = unbilledBundle.tongKhoanTreo;
+        String maHoaDonQuyetToan = null;
+        if (khoanTreoQuyetToan.compareTo(BigDecimal.ZERO) > 0) {
+            String baseCode = "QT-" + hopDong.getMaHopDong();
+            if (hoaDonRepository.findByMaHoaDon(baseCode).isPresent()) {
+                baseCode = baseCode + "-" + (System.currentTimeMillis() % 1000);
+            }
+            maHoaDonQuyetToan = baseCode;
+
+            HoaDon settlementInv = HoaDon.builder()
+                    .maHoaDon(maHoaDonQuyetToan)
+                    .hopDong(hopDong)
+                    .phong(hopDong.getPhong())
+                    .thang(ngayTraPhong.getMonthValue())
+                    .nam(ngayTraPhong.getYear())
+                    .tienPhong(BigDecimal.ZERO)
+                    .tienDien(unbilledBundle.tienDien)
+                    .tienNuoc(unbilledBundle.tienNuoc)
+                    .tienDichVu(BigDecimal.ZERO)
+                    .tongTien(khoanTreoQuyetToan)
+                    .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN)
+                    .hanThanhToan(ngayTraPhong)
+                    .ghiChu("Hóa đơn quyết toán điện nước & sửa chữa còn treo khi thanh lý hợp đồng " + hopDong.getMaHopDong())
+                    .build();
+
+            List<ChiTietHoaDon> settlementLines = new ArrayList<>();
+            for (ChiSoDienNuoc cs : unbilledBundle.meters) {
+                boolean isDien = cs.getLoai() == LoaiDienNuoc.DIEN;
+                settlementLines.add(ChiTietHoaDon.builder()
+                        .hoaDon(settlementInv)
+                        .loai(isDien ? "DIEN" : "NUOC")
+                        .moTa(String.format("Quyết toán %s T%02d/%d (%s - %s = %s %s)",
+                                isDien ? "tiền điện" : "tiền nước",
+                                cs.getThang(), cs.getNam(),
+                                cs.getChiSoCu().stripTrailingZeros().toPlainString(),
+                                cs.getChiSoMoi().stripTrailingZeros().toPlainString(),
+                                cs.getSoTieuThu().stripTrailingZeros().toPlainString(),
+                                isDien ? "kWh" : "m³"))
+                        .soLuong(cs.getSoTieuThu())
+                        .donGia(cs.getDonGia())
+                        .thanhTien(cs.getThanhTien())
+                        .build());
+            }
+            for (YeuCauSuaChua yc : unbilledBundle.repairs) {
+                String tenThietBi = (yc.getTenThietBi() != null && !yc.getTenThietBi().isBlank())
+                        ? " (" + yc.getTenThietBi() + ")"
+                        : "";
+                settlementLines.add(ChiTietHoaDon.builder()
+                        .hoaDon(settlementInv)
+                        .loai("SUA_CHUA")
+                        .moTa("Quyết toán sửa chữa " + yc.getMaYeuCau() + tenThietBi)
+                        .soLuong(BigDecimal.ONE)
+                        .donGia(yc.getChiPhi())
+                        .thanhTien(yc.getChiPhi())
+                        .build());
+            }
+            settlementInv.setChiTietList(settlementLines);
+            HoaDon savedSettlement = hoaDonRepository.save(settlementInv);
+
+            // Gắn hoa_don_id để đánh dấu ĐÃ QUYẾT TOÁN -> không bị tính lặp sang khách thuê mới
+            for (ChiSoDienNuoc cs : unbilledBundle.meters) {
+                cs.setHoaDon(savedSettlement);
+                chiSoDienNuocRepository.save(cs);
+            }
+            for (YeuCauSuaChua yc : unbilledBundle.repairs) {
+                yc.setHoaDon(savedSettlement);
+                yeuCauSuaChuaRepository.save(yc);
+            }
+            unpaidInvoices.add(savedSettlement);
+        }
+
+        BigDecimal congNo = congNoHoaDonCu.add(khoanTreoQuyetToan);
 
         // 2. CÔNG THỨC QUYẾT TOÁN HOÀN CỌC CHUẨN:
         // - Nếu matCoc = true (trả trước hạn / vi phạm): Không hoàn cọc (0 đ) và không dùng cọc bù nợ; khách tự tất toán công nợ + bồi thường
@@ -380,9 +578,16 @@ public class HopDongServiceImpl implements HopDongService {
                 formatVnd(tienCoc),
                 matCoc ? "Không hoàn cọc (Mất cọc)" : "Hoàn trả " + formatVnd(tienCocHoanTra)
         ));
+        if (khoanTreoQuyetToan.compareTo(BigDecimal.ZERO) > 0) {
+            changes.add(new ContractChangeItem(
+                    "Điện nước / Sửa chữa còn treo (" + maHoaDonQuyetToan + ")",
+                    formatVnd(khoanTreoQuyetToan),
+                    String.join("; ", unbilledBundle.descriptions)
+            ));
+        }
         if (congNo.compareTo(BigDecimal.ZERO) > 0) {
             changes.add(new ContractChangeItem(
-                    "Công nợ hóa đơn",
+                    "Tổng công nợ quyết toán",
                     formatVnd(congNo),
                     matCoc ? "Khách tự tất toán" : "Đã đối trừ cọc khi quyết toán"
             ));
@@ -418,6 +623,10 @@ public class HopDongServiceImpl implements HopDongService {
                 .maPhong(phong.getMaPhong())
                 .ngayTraPhong(ngayTraPhong)
                 .tienCocBanDau(tienCoc)
+                .congNoHoaDonCu(congNoHoaDonCu)
+                .khoanTreoQuyetToan(khoanTreoQuyetToan)
+                .maHoaDonQuyetToan(maHoaDonQuyetToan)
+                .chiTietKhoanTreo(unbilledBundle.descriptions)
                 .congNoConLai(congNo)
                 .tienBoiThuong(tienBoiThuong)
                 .matCoc(matCoc)

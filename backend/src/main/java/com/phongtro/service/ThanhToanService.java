@@ -31,4 +31,6 @@ public interface ThanhToanService {
     HoaDonResponse approvePayment(Long thanhToanId, String reviewerEmail);
 
     ThanhToanResponse rejectPayment(Long thanhToanId, String lyDo, String reviewerEmail);
+
+    ThanhToanResponse cancelPendingReceipt(Long thanhToanId, String userEmail);
 }

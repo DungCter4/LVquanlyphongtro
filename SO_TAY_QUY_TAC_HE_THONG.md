@@ -102,6 +102,7 @@ Phòng gồm 6 trạng thái: `TRONG` (Trống), `DA_DAT` (Đã đặt cọc), `
 - **Khi sửa thông tin phòng:**
   - Nếu phòng **đang có hợp đồng hiệu lực** (`DANG_HIEU_LUC` hoặc `SAP_HET_HAN`), **chỉ được phép** mang trạng thái `DANG_THUE` hoặc `CHO_THANH_LY`; **bị chặn** đổi trực tiếp sang `TRONG`, `DANG_SUA_CHUA`... (phải thanh lý hoặc hủy hợp đồng trước).
   - Nếu phòng **chưa có hợp đồng hiệu lực**, **bị chặn** tự đổi sang `DANG_THUE`.
+  - Nếu phòng **đang có đơn đặt cọc giữ chỗ (`DA_COC`)**, **bị chặn** tự đổi trạng thái sang `TRONG`, `DANG_SUA_CHUA`... — buộc phải vào mục **Đặt lịch & Đăng ký thuê** xử lý hoàn cọc / hủy cọc trước.
   - **Sức chứa (`soNguoiToiDa`):** Khi đang có hợp đồng hiệu lực, không được hạ số người tối đa xuống nhỏ hơn số người đang ở thực tế trong phòng.
 
 ### 2.2. Quy tắc xóa phòng
@@ -209,7 +210,9 @@ Hệ thống tự tính phân loại `phanLoai` từ hợp đồng thực tế v
 
 ### 5.4. Quy tắc Thanh lý & Quyết toán tiền cọc
 - **Chỉ thanh lý** hợp đồng chưa từng thanh lý và chưa bị hủy. Bồi thường hư hại không được âm.
-- **Tính tổng công nợ:** Cộng toàn bộ số tiền còn thiếu (`tongTien - daTra`) của các hóa đơn `CHUA_THANH_TOAN`, `THANH_TOAN_MOT_PHAN`, `QUA_HAN` thuộc hợp đồng đó.
+- **Tính tổng công nợ & Tự động gom khoản treo kỳ cuối:**
+  - Cộng toàn bộ số tiền còn thiếu (`tongTien - daTra`) của các hóa đơn `CHUA_THANH_TOAN`, `THANH_TOAN_MOT_PHAN`, `QUA_HAN` thuộc hợp đồng đó.
+  - **Tự quét khoản treo (`GET /api/hop-dong/{id}/xem-truoc-thanh-ly` & `thanhLy`):** Tự động rà soát mọi chỉ số điện/nước (`chi_so_dien_nuoc` còn `hoa_don_id == null` trong thời gian hợp đồng) và phiếu sửa chữa khách chịu (`KHACH_THUE + DA_SUA`, `hoa_don_id == null`), hiển thị trước trong Modal Thanh lý; khi xác nhận thanh lý hệ thống tự lập **Hóa đơn quyết toán (`QT-<Mã HĐ>`)**, cộng luôn vào công nợ khấu trừ cọc và khóa `hoa_don_id` để không bao giờ tính nhầm sang khách thuê mới.
 - **2 chế độ quyết toán:**
   1. **Thanh lý bình thường (`matCoc = false`):**
      - `Tiền cọc hoàn trả = max(0, Tiền cọc − Công nợ − Tiền bồi thường)`
@@ -282,7 +285,7 @@ Hệ thống hỗ trợ 3 đơn vị tính (**đã loại bỏ** đơn vị `The
 ### 8.3. 3 kênh thanh toán & Quy tắc làm sạch Lịch sử thanh toán
 1. **Cổng VNPay Sandbox (tự động gạch nợ):** Tối thiểu **`10.000 đ`**. Khi trả về qua Return URL / IPN, Backend kiểm tra chữ ký **HMAC-SHA512**, đối chiếu khớp số tiền và chống cộng trùng (idempotent). Thành công → chuyển `THANH_CONG`, tự gạch nợ và gửi biên lai Web + Gmail.
    - **Quy tắc dọn phiên `"Đang chờ VNPay"` bị bỏ dở:** Mỗi lần bấm mở cổng VNPay nếu người dùng tắt tab không hoàn tất, phiếu `CHO_THANH_TOAN` cũ sẽ tự bị đóng sang **`THAT_BAI`** khi: (a) mở lượt thanh toán VNPay mới cho cùng hóa đơn, (b) hóa đơn đã được thu đủ bằng VNPay/VietQR/Tiền mặt, hoặc (c) **quá 15 phút** (đúng thời hạn `vnp_ExpireDate`) khi khởi động Backend / quét tự động.
-2. **Chuyển khoản VietQR (gửi ảnh biên lai để duyệt):** Tối thiểu **`1.000 đ`**, quét mã QR theo STK MB Bank cấu hình, **bắt buộc đính kèm ảnh biên lai** (`.jpg/.png/.webp/.gif`, tối đa `5MB`). Phiếu mới có trạng thái `CHO_XAC_NHAN` (**chưa trừ nợ**); Chủ trọ/NV kiểm tra biến động số dư rồi bấm **Duyệt** mới gạch nợ (hoặc **Từ chối** kèm lý do bắt buộc → báo Web + Gmail cho khách).
+2. **Chuyển khoản VietQR (gửi ảnh biên lai để duyệt):** Tối thiểu **`1.000 đ`**, quét mã QR theo STK MB Bank cấu hình, **bắt buộc đính kèm ảnh biên lai** (`.jpg/.png/.webp/.gif`, tối đa `5MB`). Phiếu mới có trạng thái `CHO_XAC_NHAN` (**chưa trừ nợ**); Chủ trọ/NV kiểm tra biến động số dư rồi bấm **Duyệt** mới gạch nợ (có khóa lạc quan **`@Version`** trên bảng `thanh_toan`, trả `409 Conflict` nếu 2 nhân viên cùng bấm duyệt một biên lai cùng lúc) hoặc **Từ chối** kèm lý do bắt buộc → báo Web + Gmail cho khách. Nếu khách tải nhầm ảnh hoặc muốn chuyển sang thanh toán VNPay ngay, khách có nút **Thu hồi biên lai** (`DELETE /api/thanh-toan/{id}/huy-cho-duyet`) khi phiếu còn đang `CHO_XAC_NHAN` để giải phóng ngay lượt đợt thanh toán.
 3. **Thu tiền trực tiếp (Chủ trọ / Nhân viên):** Tiền mặt hoặc Chuyển khoản, tối thiểu **`1.000 đ`**, **chặn thu lố** vượt quá số tiền còn nợ (`conLai`).
 
 - **Quy tắc chia đợt khi đóng tiền trọ thiếu (Tối đa 2 đợt cố định — áp dụng đồng bộ cả 3 kênh VNPay, VietQR, Thu tiền trực tiếp):**

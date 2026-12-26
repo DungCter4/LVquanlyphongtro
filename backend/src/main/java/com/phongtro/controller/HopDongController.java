@@ -47,6 +47,12 @@ public class HopDongController {
         return ResponseEntity.ok(hopDongService.update(id, request));
     }
 
+    @GetMapping("/{id}/xem-truoc-thanh-ly")
+    @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
+    public ResponseEntity<ThanhLyPreviewResponse> previewThanhLy(@PathVariable Long id) {
+        return ResponseEntity.ok(hopDongService.previewThanhLy(id));
+    }
+
     @PostMapping("/{id}/thanh-ly")
     @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
     public ResponseEntity<ThanhLyHopDongResponse> thanhLy(

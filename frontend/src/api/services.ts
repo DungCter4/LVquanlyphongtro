@@ -61,6 +61,10 @@ export interface ThanhLyResponse {
   maPhong: string;
   ngayTraPhong: string;
   tienCocBanDau: number;
+  congNoHoaDonCu?: number;
+  khoanTreoQuyetToan?: number;
+  maHoaDonQuyetToan?: string;
+  chiTietKhoanTreo?: string[];
   congNoConLai: number;
   tienBoiThuong: number;
   matCoc?: boolean;
@@ -68,6 +72,20 @@ export interface ThanhLyResponse {
   tongTienKhachPhaiDongThem: number;
   ghiChu?: string;
   thongBao: string;
+}
+
+export interface ThanhLyPreviewResponse {
+  hopDongId: number;
+  maHopDong: string;
+  maPhong: string;
+  tienCoc: number;
+  congNoHoaDon: number;
+  tienDienChuaLapHoaDon: number;
+  tienNuocChuaLapHoaDon: number;
+  tienSuaChuaChuaLapHoaDon: number;
+  tongKhoanTreo: number;
+  tongCongNoQuyetToan: number;
+  danhSachKhoanTreo: string[];
 }
 
 export interface DashboardThongKe {
@@ -679,6 +697,20 @@ export const hopDongApi = {
     const { data } = await axiosClient.put(`/hop-dong/${id}`, payload);
     return data;
   },
+  previewThanhLy: async (id: number): Promise<ThanhLyPreviewResponse> => {
+    const { data } = await axiosClient.get<ThanhLyPreviewResponse>(`/hop-dong/${id}/xem-truoc-thanh-ly`);
+    return {
+      ...data,
+      tienCoc: Number(data.tienCoc || 0),
+      congNoHoaDon: Number(data.congNoHoaDon || 0),
+      tienDienChuaLapHoaDon: Number(data.tienDienChuaLapHoaDon || 0),
+      tienNuocChuaLapHoaDon: Number(data.tienNuocChuaLapHoaDon || 0),
+      tienSuaChuaChuaLapHoaDon: Number(data.tienSuaChuaChuaLapHoaDon || 0),
+      tongKhoanTreo: Number(data.tongKhoanTreo || 0),
+      tongCongNoQuyetToan: Number(data.tongCongNoQuyetToan || 0),
+      danhSachKhoanTreo: data.danhSachKhoanTreo || [],
+    };
+  },
   thanhLy: async (
     id: number,
     payload?: { tienBoiThuong?: number; ngayTraPhong?: string; ghiChu?: string; matCoc?: boolean }
@@ -882,6 +914,10 @@ export const thanhToanApi = {
   },
   rejectPayment: async (thanhToanId: number, lyDo: string): Promise<LichSuThanhToanItem> => {
     const { data } = await axiosClient.post(`/thanh-toan/${thanhToanId}/tu-choi`, { lyDo });
+    return mapThanhToanFromBackend(data);
+  },
+  cancelPendingReceipt: async (thanhToanId: number): Promise<LichSuThanhToanItem> => {
+    const { data } = await axiosClient.delete(`/thanh-toan/${thanhToanId}/huy-cho-duyet`);
     return mapThanhToanFromBackend(data);
   },
 };

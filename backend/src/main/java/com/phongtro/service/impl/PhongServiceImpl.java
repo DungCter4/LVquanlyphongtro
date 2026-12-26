@@ -18,6 +18,7 @@ import com.phongtro.entity.NguoiThue;
 import com.phongtro.entity.Phong;
 import com.phongtro.entity.TaiSanPhong;
 import com.phongtro.enums.DonViTinh;
+import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiPhong;
 import com.phongtro.exception.BusinessException;
@@ -62,6 +63,7 @@ public class PhongServiceImpl implements PhongService {
     private final HinhAnhPhongRepository hinhAnhPhongRepository;
     private final TaiSanPhongRepository taiSanPhongRepository;
     private final DichVuPhongRepository dichVuPhongRepository;
+    private final DangKyThueRepository dangKyThueRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -239,6 +241,14 @@ public class PhongServiceImpl implements PhongService {
             throw new BusinessException(String.format(
                     "Phòng %s chưa có hợp đồng hiệu lực! Không thể tự chuyển sang ĐANG THUÊ. Vui lòng lập hợp đồng mới.",
                     existing.getMaPhong()));
+        }
+
+        boolean hasActiveDeposit = dangKyThueRepository != null
+                && dangKyThueRepository.existsByPhongIdAndTrangThai(existing.getId(), TrangThaiDangKy.DA_COC);
+        if (hasActiveDeposit && newStatus != TrangThaiPhong.DA_DAT) {
+            throw new BusinessException(String.format(
+                    "Phòng %s đang có đơn đặt cọc giữ chỗ (Đã đặt cọc)! Không thể tự đổi trạng thái sang %s. Vui lòng vào mục Đặt lịch & Đăng ký thuê để xử lý / hoàn cọc đơn đặt trước.",
+                    existing.getMaPhong(), newStatus));
         }
     }
 

@@ -10,6 +10,7 @@ public interface HopDongService {
     HopDongResponse getById(Long id);
     HopDongResponse create(HopDongRequest request);
     HopDongResponse update(Long id, UpdateHopDongRequest request);
+    ThanhLyPreviewResponse previewThanhLy(Long id);
     ThanhLyHopDongResponse thanhLy(Long id, ThanhLyHopDongRequest request);
     HopDongResponse huy(Long id, String lyDo);
     HopDongResponse giaHan(Long id, GiaHanHopDongRequest request);

@@ -41,6 +41,7 @@ import {
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { HopDongItem } from '../../api/mockData';
+import { hopDongApi, ThanhLyPreviewResponse } from '../../api/services';
 import { TrangThaiHoaDon, TrangThaiHopDong, TrangThaiPhong, VaiTro } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
@@ -100,6 +101,8 @@ export const DanhSachHopDong: React.FC = () => {
   const [renewContract, setRenewContract] = useState<HopDongItem | null>(null);
   const [membersContract, setMembersContract] = useState<HopDongItem | null>(null);
   const [liquidateContract, setLiquidateContract] = useState<HopDongItem | null>(null);
+  const [liquidatePreview, setLiquidatePreview] = useState<ThanhLyPreviewResponse | null>(null);
+  const [liquidatePreviewLoading, setLiquidatePreviewLoading] = useState(false);
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
   const [renewForm] = Form.useForm();
@@ -243,6 +246,7 @@ export const DanhSachHopDong: React.FC = () => {
 
   const handleOpenLiquidateModal = (contract: HopDongItem) => {
     setLiquidateContract(contract);
+    setLiquidatePreview(null);
     liquidateForm.resetFields();
     const today = dayjs(getTodayVNISO()).startOf('day');
     const daysLeft = dayjs(contract.ngayKetThuc).diff(today, 'day');
@@ -255,6 +259,12 @@ export const DanhSachHopDong: React.FC = () => {
           ? 'Hết hạn hợp đồng, trả phòng đúng quy trình'
           : 'Thỏa thuận chấm dứt hợp đồng sớm',
     });
+    setLiquidatePreviewLoading(true);
+    hopDongApi
+      .previewThanhLy(contract.id)
+      .then((preview) => setLiquidatePreview(preview))
+      .catch(() => setLiquidatePreview(null))
+      .finally(() => setLiquidatePreviewLoading(false));
   };
 
   const handleSubmitLiquidate = async (values: any) => {
@@ -291,7 +301,18 @@ export const DanhSachHopDong: React.FC = () => {
                 )}
               </div>
               <div>• Tiền cọc ban đầu: <strong>{fmt(res.data.tienCocBanDau)}</strong></div>
-              <div>• Công nợ hóa đơn: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoConLai)}</strong></div>
+              {Number(res.data.khoanTreoQuyetToan || 0) > 0 ? (
+                <>
+                  <div>• Công nợ hóa đơn cũ: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoHoaDonCu || 0)}</strong></div>
+                  <div>
+                    • Điện/nước &amp; sửa chữa còn treo ({res.data.maHoaDonQuyetToan || 'Quyết toán'}):{' '}
+                    <strong style={{ color: '#ea580c' }}>{fmt(res.data.khoanTreoQuyetToan || 0)}</strong>
+                  </div>
+                  <div>• Tổng công nợ quyết toán: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoConLai)}</strong></div>
+                </>
+              ) : (
+                <div>• Công nợ hóa đơn: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoConLai)}</strong></div>
+              )}
               <div>• Tiền bồi thường hư hại: <strong style={{ color: '#d97706' }}>{fmt(res.data.tienBoiThuong)}</strong></div>
               <div>• Tiền hoàn trả lại khách: <strong style={{ color: '#059669' }}>{fmt(res.data.tienCocHoanTra)}</strong></div>
               {res.data.tongTienKhachPhaiDongThem > 0 && (
@@ -1471,7 +1492,9 @@ export const DanhSachHopDong: React.FC = () => {
           const daysLeft = dayjs(liquidateContract.ngayKetThuc).diff(today, 'day');
           const fmt = (v: number) => `${new Intl.NumberFormat('vi-VN').format(Math.max(0, v))} đ`;
           const tienCoc = Number(liquidateContract.tienCoc || 0);
-          const congNo = getContractDebt(liquidateContract);
+          const congNoHoaDon = liquidatePreview ? liquidatePreview.congNoHoaDon : getContractDebt(liquidateContract);
+          const khoanTreo = liquidatePreview ? liquidatePreview.tongKhoanTreo : 0;
+          const congNo = congNoHoaDon + khoanTreo;
           const boiThuong = Math.max(0, watchedBoiThuong);
 
           let thucHoan = 0;
@@ -1561,6 +1584,25 @@ export const DanhSachHopDong: React.FC = () => {
                 <Input.TextArea rows={2} placeholder="VD: Bàn giao đầy đủ chìa khóa, phòng sạch sẽ..." />
               </Form.Item>
 
+              {liquidatePreview && liquidatePreview.tongKhoanTreo > 0 && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 16 }}
+                  message={`Phát hiện ${fmt(liquidatePreview.tongKhoanTreo)} tiền điện/nước & sửa chữa còn treo chưa lập hóa đơn`}
+                  description={
+                    <div style={{ fontSize: 12.5, lineHeight: 1.7, marginTop: 4 }}>
+                      {liquidatePreview.danhSachKhoanTreo.map((line, i) => (
+                        <div key={i}>• {line}</div>
+                      ))}
+                      <div style={{ marginTop: 4, color: '#9a3412', fontWeight: 600 }}>
+                        Khi bấm Xác nhận thanh lý, hệ thống sẽ tự lập hóa đơn quyết toán (QT-{liquidateContract.maHopDong}), cộng trực tiếp vào công nợ khấu trừ cọc và khóa các bản ghi này để không bị tính sang khách thuê mới.
+                      </div>
+                    </div>
+                  }
+                />
+              )}
+
               {/* Bảng dự tính quyết toán trực tiếp */}
               <div
                 style={{
@@ -1573,7 +1615,7 @@ export const DanhSachHopDong: React.FC = () => {
               >
                 <div style={{ fontWeight: 700, color: '#0f172a', marginBottom: 8 }}>
                   <DollarOutlined style={{ marginRight: 6, color: '#059669' }} />
-                  Dự tính quyết toán tài chính
+                  Dự tính quyết toán tài chính {liquidatePreviewLoading ? '(đang rà soát khoản treo...)' : ''}
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', lineHeight: 1.9, fontSize: 13 }}>
                   <span>Tiền cọc ban đầu:</span>
@@ -1581,8 +1623,14 @@ export const DanhSachHopDong: React.FC = () => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', lineHeight: 1.9, fontSize: 13 }}>
                   <span>Công nợ hóa đơn chưa thanh toán:</span>
-                  <strong style={{ color: '#dc2626' }}>− {fmt(congNo)}</strong>
+                  <strong style={{ color: '#dc2626' }}>− {fmt(congNoHoaDon)}</strong>
                 </div>
+                {khoanTreo > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', lineHeight: 1.9, fontSize: 13 }}>
+                    <span>Điện/nước &amp; sửa chữa còn treo chưa lên HĐ:</span>
+                    <strong style={{ color: '#ea580c' }}>− {fmt(khoanTreo)}</strong>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', lineHeight: 1.9, fontSize: 13 }}>
                   <span>Bồi thường hư hại tài sản:</span>
                   <strong style={{ color: '#d97706' }}>− {fmt(boiThuong)}</strong>

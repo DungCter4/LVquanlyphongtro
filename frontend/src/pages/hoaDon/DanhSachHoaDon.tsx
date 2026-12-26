@@ -163,6 +163,7 @@ function getInstallmentMeta(inv: HoaDonItem, includePending: boolean) {
     maxDot,
     confirmedList,
     confirmedCount,
+    pendingList,
     pendingCount,
     pendingAmount,
     usedSlots,
@@ -775,6 +776,21 @@ export const DanhSachHoaDon: React.FC = () => {
   };
 
   // Chủ trọ / Nhân viên: Duyệt phiếu VietQR
+  const [cancellingReceiptId, setCancellingReceiptId] = useState<number | null>(null);
+
+  const handleCancelPendingReceipt = async (thanhToanId: number) => {
+    try {
+      setCancellingReceiptId(thanhToanId);
+      await thanhToanApi.cancelPendingReceipt(thanhToanId);
+      message.success('Đã thu hồi biên lai VietQR chờ duyệt! Bạn có thể gửi lại biên lai mới hoặc thanh toán qua VNPay.');
+      await refreshAllData();
+    } catch (err) {
+      message.error(extractApiErrorMessage(err, 'Không thể thu hồi biên lai lúc này!'));
+    } finally {
+      setCancellingReceiptId(null);
+    }
+  };
+
   const handleApprovePending = async (tt: LichSuThanhToanItem) => {
     try {
       setReviewLoadingId(tt.id);
@@ -2610,9 +2626,27 @@ export const DanhSachHoaDon: React.FC = () => {
                       description={
                         <div style={{ fontSize: 12 }}>
                           {pendingReceipts.map((tt, i) => (
-                            <div key={tt.id || i}>
-                              • Chờ duyệt: <strong>{fmtVnd(tt.soTien)}</strong> (VietQR •{' '}
-                              {formatDateTimeVN(tt.ngayThanhToan)})
+                            <div
+                              key={tt.id || i}
+                              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}
+                            >
+                              <span>
+                                • Chờ duyệt: <strong>{fmtVnd(tt.soTien)}</strong> (VietQR •{' '}
+                                {formatDateTimeVN(tt.ngayThanhToan)})
+                              </span>
+                              {isTenant && tt.id && (
+                                <Popconfirm
+                                  title="Thu hồi biên lai chờ duyệt này?"
+                                  description="Biên lai sẽ bị hủy khỏi hàng chờ để bạn gửi lại ảnh đúng hoặc đổi sang thanh toán VNPay."
+                                  okText="Thu hồi"
+                                  cancelText="Giữ lại"
+                                  onConfirm={() => void handleCancelPendingReceipt(tt.id)}
+                                >
+                                  <Button size="small" danger loading={cancellingReceiptId === tt.id}>
+                                    Thu hồi
+                                  </Button>
+                                </Popconfirm>
+                              )}
                             </div>
                           ))}
                           {rejectedReceipts.map((tt, i) => (
@@ -2700,13 +2734,55 @@ export const DanhSachHoaDon: React.FC = () => {
               </div>
             </div>
 
-            {payMeta.isBlockedByPending && (
+            {isTenant && payMeta.pendingList.length > 0 && (
               <Alert
                 type="warning"
                 showIcon
                 style={{ marginBottom: 14, borderRadius: 8 }}
-                message="Hóa đơn đang có biên lai VietQR chờ Chủ trọ duyệt"
-                description={`Bạn đã sử dụng ${Math.min(payMeta.usedSlots, payMeta.maxDot)}/${payMeta.maxDot} đợt thanh toán (gồm biên lai đang chờ duyệt trị giá ${fmtVnd(payMeta.pendingAmount)}). Vui lòng chờ Chủ trọ xác nhận hoặc từ chối biên lai cũ trước khi thanh toán thêm.`}
+                message={
+                  payMeta.isBlockedByPending
+                    ? 'Hóa đơn đang có biên lai VietQR chờ Chủ trọ duyệt (đã dùng đủ lượt đợt)'
+                    : `Đang có ${payMeta.pendingList.length} biên lai VietQR chờ Chủ trọ duyệt`
+                }
+                description={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                    <div>
+                      {payMeta.isBlockedByPending
+                        ? `Bạn đã sử dụng ${Math.min(payMeta.usedSlots, payMeta.maxDot)}/${payMeta.maxDot} đợt thanh toán (gồm biên lai chờ duyệt ${fmtVnd(payMeta.pendingAmount)}). Nếu tải nhầm ảnh hoặc muốn chuyển sang VNPay, hãy bấm Thu hồi biên lai bên dưới.`
+                        : `Nếu bạn tải nhầm ảnh biên lai hoặc muốn đổi sang VNPay ngay, bạn có thể thu hồi biên lai đang chờ duyệt bên dưới.`}
+                    </div>
+                    {payMeta.pendingList.map((tt) => (
+                      <div
+                        key={tt.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          background: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          borderRadius: 6,
+                          padding: '6px 10px',
+                          fontSize: 12,
+                        }}
+                      >
+                        <span>
+                          Biên lai VietQR: <strong>{fmtVnd(tt.soTien)}</strong> ({formatDateTimeVN(tt.ngayThanhToan)})
+                        </span>
+                        <Popconfirm
+                          title="Thu hồi biên lai chờ duyệt này?"
+                          description="Thao tác này sẽ hủy biên lai khỏi hàng chờ và giải phóng ngay lượt đợt thanh toán."
+                          okText="Thu hồi ngay"
+                          cancelText="Đóng"
+                          onConfirm={() => void handleCancelPendingReceipt(tt.id)}
+                        >
+                          <Button size="small" danger loading={cancellingReceiptId === tt.id}>
+                            Thu hồi biên lai
+                          </Button>
+                        </Popconfirm>
+                      </div>
+                    ))}
+                  </div>
+                }
               />
             )}
 

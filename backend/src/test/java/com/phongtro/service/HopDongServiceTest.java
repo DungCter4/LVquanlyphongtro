@@ -40,6 +40,8 @@ class HopDongServiceTest {
     @Mock private PhongRepository phongRepository;
     @Mock private NguoiThueRepository nguoiThueRepository;
     @Mock private HoaDonRepository hoaDonRepository;
+    @Mock private ChiSoDienNuocRepository chiSoDienNuocRepository;
+    @Mock private YeuCauSuaChuaRepository yeuCauSuaChuaRepository;
     @Mock private ThanhToanRepository thanhToanRepository;
     @Mock private TraPhongRepository traPhongRepository;
     @Mock private DangKyThueRepository dangKyThueRepository;
@@ -579,5 +581,69 @@ class HopDongServiceTest {
 
         verify(thongBaoService, never()).notifyContractChange(
                 any(), anyString(), anyString(), anyString(), anyList(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Thanh lý (Cách A): tự gom điện/nước & sửa chữa KHACH_THUE còn treo vào Hóa đơn quyết toán, trừ cọc và khóa hoa_don_id")
+    void thanhLy_AutoSettlesUnbilledUtilitiesAndTenantRepairs() {
+        HopDong hd = HopDong.builder()
+                .id(30L).maHopDong("HD-2026-030").phong(phongDangThue).nguoiDaiDien(khach1)
+                .ngayBatDau(LocalDate.of(2026, 6, 1)).ngayKetThuc(LocalDate.of(2026, 12, 31))
+                .tienThue(BigDecimal.valueOf(3500000)).tienCoc(BigDecimal.valueOf(7000000))
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC).build();
+
+        ChiSoDienNuoc unbilledDien = ChiSoDienNuoc.builder()
+                .id(801L).phong(phongDangThue).thang(12).nam(2026).loai(LoaiDienNuoc.DIEN)
+                .chiSoCu(BigDecimal.valueOf(100)).chiSoMoi(BigDecimal.valueOf(250))
+                .soTieuThu(BigDecimal.valueOf(150)).donGia(BigDecimal.valueOf(4000))
+                .thanhTien(BigDecimal.valueOf(600000)).build();
+
+        YeuCauSuaChua unbilledRepair = YeuCauSuaChua.builder()
+                .id(901L).maYeuCau("SC-2026-901").phong(phongDangThue).tenThietBi("Khóa cửa")
+                .chiPhi(BigDecimal.valueOf(250000)).benChiTra("KHACH_THUE")
+                .trangThai(TrangThaiSuaChua.DA_SUA).build();
+
+        when(hopDongRepository.findById(30L)).thenReturn(Optional.of(hd));
+        when(hoaDonRepository.findByHopDongIdAndTrangThaiIn(eq(30L), anyList())).thenReturn(Collections.emptyList());
+        when(chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(1L)).thenReturn(List.of(unbilledDien));
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
+                1L, "KHACH_THUE", TrangThaiSuaChua.DA_SUA)).thenReturn(List.of(unbilledRepair));
+        when(hoaDonRepository.findByMaHoaDon("QT-HD-2026-030")).thenReturn(Optional.empty());
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
+            HoaDon invObj = inv.getArgument(0);
+            if (invObj.getId() == null) invObj.setId(777L);
+            return invObj;
+        });
+        when(thanhToanRepository.sumSoTienByHoaDonId(777L)).thenReturn(BigDecimal.ZERO);
+        when(traPhongRepository.save(any(TraPhong.class))).thenAnswer(inv -> {
+            TraPhong tp = inv.getArgument(0);
+            tp.setId(555L);
+            return tp;
+        });
+        when(hopDongRepository.save(any(HopDong.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(phongRepository.save(any(Phong.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(hopDongNguoiThueRepository.findByHopDongId(30L)).thenReturn(Collections.emptyList());
+
+        // 1. Preview trước khi thanh lý phải thấy đúng 850.000 đ khoản treo
+        com.phongtro.dto.ThanhLyPreviewResponse preview = hopDongService.previewThanhLy(30L);
+        assertEquals(0, BigDecimal.valueOf(600000).compareTo(preview.getTienDienChuaLapHoaDon()));
+        assertEquals(0, BigDecimal.valueOf(250000).compareTo(preview.getTienSuaChuaChuaLapHoaDon()));
+        assertEquals(0, BigDecimal.valueOf(850000).compareTo(preview.getTongKhoanTreo()));
+        assertEquals(2, preview.getDanhSachKhoanTreo().size());
+
+        // 2. Thanh lý tự lập hóa đơn QT-HD-2026-030, khấu trừ 850k từ cọc 7tr -> hoàn trả 6.150.000 đ
+        ThanhLyHopDongResponse res = hopDongService.thanhLy(30L,
+                ThanhLyHopDongRequest.builder().tienBoiThuong(BigDecimal.ZERO).matCoc(false).build());
+
+        assertEquals("QT-HD-2026-030", res.getMaHoaDonQuyetToan());
+        assertEquals(0, BigDecimal.valueOf(850000).compareTo(res.getKhoanTreoQuyetToan()));
+        assertEquals(0, BigDecimal.valueOf(6150000).compareTo(res.getTienCocHoanTra()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(res.getTongTienKhachPhaiDongThem()));
+        assertNotNull(unbilledDien.getHoaDon());
+        assertEquals(777L, unbilledDien.getHoaDon().getId());
+        assertNotNull(unbilledRepair.getHoaDon());
+        assertEquals(777L, unbilledRepair.getHoaDon().getId());
+        verify(chiSoDienNuocRepository).save(unbilledDien);
+        verify(yeuCauSuaChuaRepository).save(unbilledRepair);
     }
 }

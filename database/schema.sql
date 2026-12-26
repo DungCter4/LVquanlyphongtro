@@ -345,6 +345,7 @@ CREATE TABLE thanh_toan (
     anh_bien_lai VARCHAR(500) COMMENT 'Đường dẫn ảnh chụp biên lai chuyển khoản',
     ly_do_tu_choi TEXT COMMENT 'Lý do từ chối biên lai (nếu TU_CHOI)',
     ngay_duyet DATETIME COMMENT 'Thời điểm xác nhận / duyệt thanh toán',
+    version BIGINT NOT NULL DEFAULT 0 COMMENT 'Optimistic locking chống 2 nhân viên duyệt trùng cùng biên lai',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_tt_hoa_don (hoa_don_id),
     INDEX idx_tt_ngay (ngay_thanh_toan),

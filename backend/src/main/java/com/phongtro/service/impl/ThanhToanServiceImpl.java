@@ -498,6 +498,51 @@ public class ThanhToanServiceImpl implements ThanhToanService {
         return toResponse(saved);
     }
 
+    @Override
+    @Transactional
+    public ThanhToanResponse cancelPendingReceipt(Long thanhToanId, String userEmail) {
+        ThanhToan payment = thanhToanRepository.findById(thanhToanId)
+                .orElseThrow(() -> new ResourceNotFoundException("Phiếu thanh toán", thanhToanId));
+
+        if (payment.getTrangThai() != TrangThaiThanhToan.CHO_XAC_NHAN) {
+            throw new BusinessException("Biên lai này đã được xử lý trước đó, không thể thu hồi!");
+        }
+        if (!"VIETQR".equalsIgnoreCase(payment.getKenhThanhToan())) {
+            throw new BusinessException("Chỉ có thể thu hồi biên lai chuyển khoản VietQR đang chờ duyệt!");
+        }
+
+        HoaDon hoaDon = payment.getHoaDon();
+        NguoiDung caller = findCaller(userEmail);
+        if (caller != null && caller.getVaiTro() == VaiTro.NGUOI_THUE) {
+            NguoiThue tenant = findTenantForUser(caller);
+            if (tenant == null) {
+                throw new BusinessException("Tài khoản của bạn chưa liên kết hồ sơ người thuê phòng!");
+            }
+            boolean authorized = false;
+            HopDong hd = hoaDon != null ? hoaDon.getHopDong() : null;
+            if (hd != null) {
+                if (hd.getNguoiDaiDien() != null && hd.getNguoiDaiDien().getId().equals(tenant.getId())) {
+                    authorized = true;
+                } else if (hopDongNguoiThueRepository.existsByHopDongIdAndNguoiThueId(hd.getId(), tenant.getId())) {
+                    authorized = true;
+                }
+            }
+            if (!authorized) {
+                throw new BusinessException("Bạn chỉ có thể thu hồi biên lai của phòng mình đang thuê!");
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now(VN_ZONE);
+        payment.setTrangThai(TrangThaiThanhToan.THAT_BAI);
+        payment.setLyDoTuChoi("Khách thuê tự thu hồi biên lai chờ duyệt");
+        payment.setGhiChu("Đã thu hồi biên lai VietQR đang chờ duyệt");
+        payment.setNguoiXacNhan(caller != null ? caller.getHoTen() : "Khách thuê");
+        payment.setNgayDuyet(now);
+        ThanhToan saved = thanhToanRepository.save(payment);
+
+        return toResponse(saved);
+    }
+
     private void validatePayableInvoiceAndOwnership(
             HoaDon hoaDon,
             NguoiDung caller,

@@ -63,6 +63,7 @@ class PhongAndAuthServiceTest {
     @Mock private HinhAnhPhongRepository hinhAnhPhongRepository;
     @Mock private TaiSanPhongRepository taiSanPhongRepository;
     @Mock private DichVuPhongRepository dichVuPhongRepository;
+    @Mock private DangKyThueRepository dangKyThueRepository;
 
     @Mock private NguoiDungRepository nguoiDungRepository;
     @Mock private NguoiThueRepository nguoiThueRepository;
@@ -81,7 +82,8 @@ class PhongAndAuthServiceTest {
         phongService = new PhongServiceImpl(
                 phongRepository, khuNhaRepository, hopDongRepository,
                 hopDongNguoiThueRepository, hoaDonRepository,
-                hinhAnhPhongRepository, taiSanPhongRepository, dichVuPhongRepository);
+                hinhAnhPhongRepository, taiSanPhongRepository, dichVuPhongRepository,
+                dangKyThueRepository);
         authService = new AuthServiceImpl(
                 nguoiDungRepository, nguoiThueRepository, hopDongRepository,
                 hopDongNguoiThueRepository, passwordEncoder, jwtUtil, emailService);
@@ -485,5 +487,23 @@ class PhongAndAuthServiceTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> phongService.updateStatus(11L, TrangThaiPhong.TRONG));
         assertTrue(ex.getMessage().contains("đang có hợp đồng hiệu lực"));
+    }
+
+    @Test
+    @DisplayName("CHẶN đổi trạng thái phòng đang có đơn đặt cọc DA_COC sang DANG_SUA_CHUA hoặc TRONG")
+    void updateStatus_HasActiveDeposit_BlocksMaintenanceOrVacant() {
+        KhuNha khuA = KhuNha.builder().id(1L).tenKhu("Khu A").build();
+        Phong existing = Phong.builder()
+                .id(12L).khuNha(khuA).maPhong("A202").giaThue(BigDecimal.valueOf(4500000))
+                .trangThai(TrangThaiPhong.DA_DAT).build();
+
+        when(phongRepository.findById(12L)).thenReturn(Optional.of(existing));
+        when(hopDongRepository.existsByPhongIdAndTrangThaiIn(eq(12L), anyList())).thenReturn(false);
+        when(dangKyThueRepository.existsByPhongIdAndTrangThai(12L, com.phongtro.enums.TrangThaiDangKy.DA_COC))
+                .thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> phongService.updateStatus(12L, TrangThaiPhong.DANG_SUA_CHUA));
+        assertTrue(ex.getMessage().contains("đơn đặt cọc giữ chỗ"));
     }
 }

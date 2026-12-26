@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -20,6 +21,10 @@ public class ThanhLyHopDongResponse {
     private String maPhong;
     private LocalDate ngayTraPhong;
     private BigDecimal tienCocBanDau;
+    private BigDecimal congNoHoaDonCu;
+    private BigDecimal khoanTreoQuyetToan;
+    private String maHoaDonQuyetToan;
+    private List<String> chiTietKhoanTreo;
     private BigDecimal congNoConLai;
     private BigDecimal tienBoiThuong;
     private Boolean matCoc;

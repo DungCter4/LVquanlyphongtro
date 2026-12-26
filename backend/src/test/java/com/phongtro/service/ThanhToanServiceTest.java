@@ -380,4 +380,28 @@ class ThanhToanServiceTest {
         assertTrue(ex.getMessage().contains("chưa đủ tất toán"));
         verify(thanhToanRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Khách thuê tự thu hồi biên lai VietQR đang CHO_XAC_NHAN để giải phóng lượt; CHẶN phòng khác hoặc phiếu đã duyệt")
+    void cancelPendingReceipt_OwnerSucceeds_OtherTenantOrProcessedBlocked() {
+        ThanhToan pendingReceipt = ThanhToan.builder()
+                .id(710L).hoaDon(hoaDon).soTien(BigDecimal.valueOf(2000000))
+                .trangThai(TrangThaiThanhToan.CHO_XAC_NHAN).kenhThanhToan("VIETQR").build();
+        assertEquals(0L, pendingReceipt.getVersion());
+
+        when(thanhToanRepository.findById(710L)).thenReturn(Optional.of(pendingReceipt));
+        when(nguoiDungRepository.findByEmail("thuea@gmail.com")).thenReturn(Optional.of(tenantUser));
+        when(nguoiThueRepository.findByNguoiDungId(4L)).thenReturn(Optional.of(tenantProfile));
+        when(thanhToanRepository.save(any(ThanhToan.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(thanhToanRepository.sumSoTienByHoaDonId(50L)).thenReturn(BigDecimal.ZERO);
+
+        ThanhToanResponse withdrawn = thanhToanService.cancelPendingReceipt(710L, "thuea@gmail.com");
+        assertEquals(TrangThaiThanhToan.THAT_BAI, withdrawn.getTrangThai());
+        assertTrue(withdrawn.getLyDoTuChoi().contains("tự thu hồi"));
+
+        // Thử thu hồi lại lần nữa khi đã không còn CHO_XAC_NHAN -> bị chặn
+        BusinessException alreadyHandled = assertThrows(BusinessException.class,
+                () -> thanhToanService.cancelPendingReceipt(710L, "thuea@gmail.com"));
+        assertTrue(alreadyHandled.getMessage().contains("đã được xử lý trước đó"));
+    }
 }
