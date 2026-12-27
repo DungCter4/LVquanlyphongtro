@@ -74,6 +74,7 @@ public class DichVuServiceImpl implements DichVuService {
         return toDTO(dichVuRepository.save(existing));
     }
 
+    @SuppressWarnings("deprecation")
     private void validateUnitSupported(DonViTinh donViTinh) {
         if (donViTinh == null || donViTinh == DonViTinh.LAN) {
             throw new BusinessException(

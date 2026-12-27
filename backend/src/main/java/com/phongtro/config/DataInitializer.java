@@ -412,6 +412,7 @@ public class DataInitializer implements CommandLineRunner {
         }
     }
 
+    @SuppressWarnings("deprecation")
     private void migrateLegacyPerUseServices() {
         List<DichVu> allServices = dichVuRepository.findAll();
         int migratedLan = 0;

@@ -11,7 +11,6 @@ import com.phongtro.entity.*;
 import com.phongtro.enums.*;
 import com.phongtro.exception.BusinessException;
 import com.phongtro.repository.*;
-import com.phongtro.service.ThongBaoService;
 import com.phongtro.service.impl.HopDongServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -57,7 +56,6 @@ class HopDongServiceTest {
     private Phong phongDaDat;
     private NguoiThue khach1;
     private NguoiThue khach2;
-    private NguoiThue khach3;
 
     @BeforeEach
     void setUp() {
@@ -74,7 +72,6 @@ class HopDongServiceTest {
 
         khach1 = NguoiThue.builder().id(1L).hoTen("Lê Hoàng Nam").soDienThoai("0934567890").trangThai("DA_TRA").build();
         khach2 = NguoiThue.builder().id(2L).hoTen("Nguyễn Thị Hương").soDienThoai("0945678901").trangThai("DA_TRA").build();
-        khach3 = NguoiThue.builder().id(3L).hoTen("Trần Minh Trí").soDienThoai("0956789012").trangThai("DA_TRA").build();
     }
 
     @Test
