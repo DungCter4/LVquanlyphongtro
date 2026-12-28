@@ -4,6 +4,7 @@ import com.phongtro.dto.*;
 import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
 import com.phongtro.enums.LoaiDienNuoc;
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.PhuongThucThanhToan;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
@@ -177,8 +178,9 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .orElseThrow(() -> new BusinessException(String.format(
                         "Phòng %s hiện không có hợp đồng hiệu lực! Không thể lập hóa đơn.", phong.getMaPhong())));
 
-        // 2. Chống xuất trùng hóa đơn cùng hợp đồng, tháng, năm
-        if (hoaDonRepository.existsByHopDongIdAndThangAndNam(hopDong.getId(), request.getThang(), request.getNam())) {
+        // 2. Chống xuất trùng hóa đơn định kỳ đang hiệu lực cùng hợp đồng, tháng, năm (loại trừ DA_HUY & QUYET_TOAN)
+        if (hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                hopDong.getId(), request.getThang(), request.getNam(), LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)) {
             throw new BusinessException(String.format(
                     "Hóa đơn kỳ tháng %d/%d cho phòng %s (HĐ %s) đã tồn tại!",
                     request.getThang(), request.getNam(), phong.getMaPhong(), hopDong.getMaHopDong()));
@@ -402,9 +404,11 @@ public class HoaDonServiceImpl implements HoaDonService {
             }
         }
 
-        String maHoaDon = String.format("HD-%d%02d-%s", request.getNam(), request.getThang(), phong.getMaPhong());
-        if (hoaDonRepository.findByMaHoaDon(maHoaDon).isPresent()) {
-            maHoaDon = maHoaDon + "-" + (System.currentTimeMillis() % 1000);
+        String baseMaHoaDon = String.format("HD-%d%02d-%s", request.getNam(), request.getThang(), phong.getMaPhong());
+        String maHoaDon = baseMaHoaDon;
+        int suffix = 2;
+        while (hoaDonRepository.findByMaHoaDon(maHoaDon).isPresent()) {
+            maHoaDon = baseMaHoaDon + "-" + suffix++;
         }
 
         HoaDon hoaDon = HoaDon.builder()
@@ -413,6 +417,8 @@ public class HoaDonServiceImpl implements HoaDonService {
                 .phong(phong)
                 .thang(request.getThang())
                 .nam(request.getNam())
+                .loaiHoaDon(LoaiHoaDon.DINH_KY)
+                .conHieuLuc(1)
                 .tienPhong(tienPhong)
                 .tienDien(tienDien)
                 .tienNuoc(tienNuoc)
@@ -754,6 +760,7 @@ public class HoaDonServiceImpl implements HoaDonService {
         }
 
         hoaDon.setTrangThai(TrangThaiHoaDon.DA_HUY);
+        hoaDon.setConHieuLuc(null);
         HoaDon cancelled = hoaDonRepository.save(hoaDon);
 
         List<YeuCauSuaChua> linkedRepairs = yeuCauSuaChuaRepository.findByHoaDonId(hoaDonId);
@@ -1017,6 +1024,7 @@ public class HoaDonServiceImpl implements HoaDonService {
         return HoaDonResponse.builder()
                 .id(hd.getId())
                 .maHoaDon(hd.getMaHoaDon())
+                .loaiHoaDon(hd.getLoaiHoaDon() != null ? hd.getLoaiHoaDon() : LoaiHoaDon.DINH_KY)
                 .hopDongId(hd.getHopDong() != null ? hd.getHopDong().getId() : null)
                 .phongId(hd.getPhong().getId())
                 .maPhong(hd.getPhong().getMaPhong())

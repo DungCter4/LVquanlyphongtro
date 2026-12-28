@@ -202,6 +202,7 @@ function mapHoaDonFromBackend(raw: any): HoaDonItem {
   return {
     id: raw.id,
     maHoaDon: raw.maHoaDon,
+    loaiHoaDon: raw.loaiHoaDon === 'QUYET_TOAN' ? 'QUYET_TOAN' : 'DINH_KY',
     phongId: raw.phongId,
     maPhong: raw.maPhong,
     tenKhu: raw.tenKhu || '',

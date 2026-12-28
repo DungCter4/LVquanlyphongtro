@@ -9,6 +9,7 @@ import com.phongtro.entity.HoaDon;
 import com.phongtro.entity.HopDong;
 import com.phongtro.entity.Phong;
 import com.phongtro.entity.ThanhToan;
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
@@ -238,7 +239,8 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
             if (today.getDayOfMonth() < payDay) {
                 continue;
             }
-            if (hoaDonRepository.existsByHopDongIdAndThangAndNam(hd.getId(), curMonth, curYear)) {
+            if (hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                    hd.getId(), curMonth, curYear, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)) {
                 continue;
             }
 
@@ -421,6 +423,7 @@ public class SystemAutomationServiceImpl implements SystemAutomationService {
                 int y = cursor.getYear();
                 boolean hasInvoice = roomInvoices != null && roomInvoices.stream()
                         .anyMatch(inv -> inv.getTrangThai() != TrangThaiHoaDon.DA_HUY
+                                && inv.getLoaiHoaDon() != LoaiHoaDon.QUYET_TOAN
                                 && inv.getThang() != null && inv.getThang() == m
                                 && inv.getNam() != null && inv.getNam() == y);
                 if (!hasInvoice) {

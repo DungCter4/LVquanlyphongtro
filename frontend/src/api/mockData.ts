@@ -670,6 +670,7 @@ export interface LichSuThanhToanItem {
 export interface HoaDonItem {
   id: number;
   maHoaDon: string;
+  loaiHoaDon?: 'DINH_KY' | 'QUYET_TOAN';
   phongId: number;
   maPhong: string;
   tenKhu: string;

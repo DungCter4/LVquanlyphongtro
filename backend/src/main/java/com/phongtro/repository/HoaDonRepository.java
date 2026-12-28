@@ -1,6 +1,7 @@
 package com.phongtro.repository;
 
 import com.phongtro.entity.HoaDon;
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.TrangThaiHoaDon;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,6 +19,8 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Long> {
 
     Optional<HoaDon> findByMaHoaDon(String maHoaDon);
     boolean existsByHopDongIdAndThangAndNam(Long hopDongId, Integer thang, Integer nam);
+    boolean existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+            Long hopDongId, Integer thang, Integer nam, LoaiHoaDon loaiHoaDon, TrangThaiHoaDon trangThai);
     boolean existsByHopDongId(Long hopDongId);
     boolean existsByPhongId(Long phongId);
 

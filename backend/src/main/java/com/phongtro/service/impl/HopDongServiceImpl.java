@@ -420,9 +420,10 @@ public class HopDongServiceImpl implements HopDongService {
                 continue;
             }
             if (hd.getNam() != null && hd.getThang() != null) {
-                boolean isSettlementOnly = hd.getMaHoaDon() != null
-                        && hd.getMaHoaDon().startsWith("QT-")
-                        && (hd.getTienPhong() == null || hd.getTienPhong().compareTo(BigDecimal.ZERO) <= 0);
+                boolean isSettlementOnly = hd.getLoaiHoaDon() == LoaiHoaDon.QUYET_TOAN
+                        || (hd.getMaHoaDon() != null
+                                && hd.getMaHoaDon().startsWith("QT-")
+                                && (hd.getTienPhong() == null || hd.getTienPhong().compareTo(BigDecimal.ZERO) <= 0));
                 if (!isSettlementOnly) {
                     billedRegularMonths.add(YearMonth.of(hd.getNam(), hd.getThang()));
                 }
@@ -563,10 +564,12 @@ public class HopDongServiceImpl implements HopDongService {
         String maHoaDonQuyetToan = null;
         if (khoanTreoQuyetToan.compareTo(BigDecimal.ZERO) > 0) {
             String baseCode = "QT-" + hopDong.getMaHopDong();
-            if (hoaDonRepository.findByMaHoaDon(baseCode).isPresent()) {
-                baseCode = baseCode + "-" + (System.currentTimeMillis() % 1000);
+            String candidateCode = baseCode;
+            int suffix = 2;
+            while (hoaDonRepository.findByMaHoaDon(candidateCode).isPresent()) {
+                candidateCode = baseCode + "-" + suffix++;
             }
-            maHoaDonQuyetToan = baseCode;
+            maHoaDonQuyetToan = candidateCode;
 
             HoaDon settlementInv = HoaDon.builder()
                     .maHoaDon(maHoaDonQuyetToan)
@@ -574,6 +577,8 @@ public class HopDongServiceImpl implements HopDongService {
                     .phong(hopDong.getPhong())
                     .thang(ngayTraPhong.getMonthValue())
                     .nam(ngayTraPhong.getYear())
+                    .loaiHoaDon(LoaiHoaDon.QUYET_TOAN)
+                    .conHieuLuc(1)
                     .tienPhong(BigDecimal.ZERO)
                     .tienDien(unbilledBundle.tienDien)
                     .tienNuoc(unbilledBundle.tienNuoc)
@@ -829,6 +834,7 @@ public class HopDongServiceImpl implements HopDongService {
         // Hủy các hóa đơn chưa thanh toán của hợp đồng này (nếu có)
         for (HoaDon inv : contractInvoices) {
             inv.setTrangThai(TrangThaiHoaDon.DA_HUY);
+            inv.setConHieuLuc(null);
             hoaDonRepository.save(inv);
         }
 

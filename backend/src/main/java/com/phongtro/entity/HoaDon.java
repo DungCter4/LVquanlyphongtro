@@ -1,5 +1,6 @@
 package com.phongtro.entity;
 
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.TrangThaiHoaDon;
 import jakarta.persistence.*;
 import lombok.*;
@@ -15,7 +16,10 @@ import java.util.List;
 @Entity
 @Table(
     name = "hoa_don",
-    uniqueConstraints = @UniqueConstraint(name = "uk_hoa_don_thang", columnNames = {"hop_dong_id", "thang", "nam"})
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_hoa_don_hieu_luc",
+        columnNames = {"hop_dong_id", "thang", "nam", "loai_hoa_don", "con_hieu_luc"}
+    )
 )
 @Getter
 @Setter
@@ -44,6 +48,16 @@ public class HoaDon {
 
     @Column(nullable = false)
     private Integer nam;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "loai_hoa_don", nullable = false, length = 20)
+    @Builder.Default
+    private LoaiHoaDon loaiHoaDon = LoaiHoaDon.DINH_KY;
+
+    /** 1 = hóa đơn còn hiệu lực, NULL = đã hủy (DA_HUY). Dùng trong UNIQUE KEY để vẫn chặn trùng hóa đơn hiệu lực nhưng cho phép hủy và lập lại nhiều lần. */
+    @Column(name = "con_hieu_luc")
+    @Builder.Default
+    private Integer conHieuLuc = 1;
 
     @Column(name = "tien_phong", nullable = false, precision = 15, scale = 2)
     @Builder.Default
@@ -91,4 +105,13 @@ public class HoaDon {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    @PreUpdate
+    public void syncLifecycleFields() {
+        if (this.loaiHoaDon == null) {
+            this.loaiHoaDon = LoaiHoaDon.DINH_KY;
+        }
+        this.conHieuLuc = (this.trangThai == TrangThaiHoaDon.DA_HUY) ? null : 1;
+    }
 }

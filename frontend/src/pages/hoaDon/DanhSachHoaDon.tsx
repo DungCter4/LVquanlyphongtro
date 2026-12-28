@@ -984,7 +984,12 @@ export const DanhSachHoaDon: React.FC = () => {
       let totalDebt = 0;
 
       for (const p of periods) {
-        const inv = meta.roomInvoices.find((i) => i.thang === p.thang && i.nam === p.nam);
+        const periodInvs = meta.roomInvoices.filter((i) => i.thang === p.thang && i.nam === p.nam);
+        const inv =
+          periodInvs.find((i) => (i.conLai || 0) > 0 && i.loaiHoaDon !== 'QUYET_TOAN') ||
+          periodInvs.find((i) => (i.conLai || 0) > 0) ||
+          periodInvs.find((i) => i.loaiHoaDon !== 'QUYET_TOAN') ||
+          periodInvs[0];
         const ymNum = p.nam * 12 + p.thang;
         if (inv) {
           expectedCount++;

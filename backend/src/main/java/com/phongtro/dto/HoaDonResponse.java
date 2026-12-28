@@ -1,5 +1,6 @@
 package com.phongtro.dto;
 
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.TrangThaiHoaDon;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -18,6 +19,7 @@ import java.util.List;
 public class HoaDonResponse {
     private Long id;
     private String maHoaDon;
+    private LoaiHoaDon loaiHoaDon;
     private Long hopDongId;
     private Long phongId;
     private String maPhong;

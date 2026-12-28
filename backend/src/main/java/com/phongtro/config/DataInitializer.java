@@ -73,8 +73,11 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * Đồng bộ ENUM thanh_toan.phuong_thuc bổ sung KHAU_TRU_COC trên DB hiện có
-     * và chuyển các bản ghi khấu trừ cọc cũ (từng lưu nhầm thành TIEN_MAT) sang KHAU_TRU_COC.
+     * Đồng bộ schema trên DB hiện có:
+     * 1. Bổ sung ENUM thanh_toan.phuong_thuc = KHAU_TRU_COC và chuẩn hóa các bản ghi khấu trừ cọc cũ.
+     * 2. Bổ sung hoa_don.loai_hoa_don (DINH_KY / QUYET_TOAN) & hoa_don.con_hieu_luc (1 / NULL),
+     *    thay khóa cứng uk_hoa_don_thang bằng uk_hoa_don_hieu_luc để vừa chống trùng hóa đơn hiệu lực,
+     *    vừa cho phép lập hóa đơn quyết toán QT-... cùng tháng và cho phép hủy rồi lập lại hóa đơn.
      */
     private void ensureSchemaCompatibility() {
         try {
@@ -88,7 +91,64 @@ public class DataInitializer implements CommandLineRunner {
                 log.info("[DataInitializer] Đã chuẩn hóa {} bản ghi khấu trừ cọc sang phương thức KHAU_TRU_COC.", migrated);
             }
         } catch (Exception ex) {
-            log.debug("[DataInitializer] Bỏ qua nâng cấp ENUM phuong_thuc (có thể đang chạy DB in-memory): {}", ex.getMessage());
+            log.debug("[DataInitializer] Bỏ qua nâng cấp ENUM phuong_thuc: {}", ex.getMessage());
+        }
+
+        try {
+            Integer hasLoaiCol = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hoa_don' AND COLUMN_NAME = 'loai_hoa_don'",
+                    Integer.class);
+            if (hasLoaiCol != null && hasLoaiCol == 0) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE hoa_don ADD COLUMN loai_hoa_don ENUM('DINH_KY','QUYET_TOAN') "
+                                + "NOT NULL DEFAULT 'DINH_KY' AFTER nam");
+                log.info("[DataInitializer] Đã bổ sung cột hoa_don.loai_hoa_don.");
+            }
+            jdbcTemplate.update(
+                    "UPDATE hoa_don SET loai_hoa_don = 'QUYET_TOAN' "
+                            + "WHERE ma_hoa_don LIKE 'QT-%' AND loai_hoa_don <> 'QUYET_TOAN'");
+
+            Integer hasActiveCol = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hoa_don' AND COLUMN_NAME = 'con_hieu_luc'",
+                    Integer.class);
+            if (hasActiveCol != null && hasActiveCol == 0) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE hoa_don ADD COLUMN con_hieu_luc TINYINT NULL DEFAULT 1 AFTER loai_hoa_don");
+                log.info("[DataInitializer] Đã bổ sung cột hoa_don.con_hieu_luc.");
+            }
+            jdbcTemplate.update("UPDATE hoa_don SET con_hieu_luc = NULL WHERE trang_thai = 'DA_HUY' AND con_hieu_luc IS NOT NULL");
+            jdbcTemplate.update("UPDATE hoa_don SET con_hieu_luc = 1 WHERE trang_thai <> 'DA_HUY' AND con_hieu_luc IS NULL");
+
+            Integer hasOldUk = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hoa_don' AND INDEX_NAME = 'uk_hoa_don_thang'",
+                    Integer.class);
+            if (hasOldUk != null && hasOldUk > 0) {
+                Integer hasHopDongIdx = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS "
+                                + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hoa_don' AND INDEX_NAME = 'idx_hoa_don_hop_dong'",
+                        Integer.class);
+                if (hasHopDongIdx == null || hasHopDongIdx == 0) {
+                    jdbcTemplate.execute("ALTER TABLE hoa_don ADD INDEX idx_hoa_don_hop_dong (hop_dong_id)");
+                }
+                jdbcTemplate.execute("ALTER TABLE hoa_don DROP INDEX uk_hoa_don_thang");
+                log.info("[DataInitializer] Đã gỡ khóa cũ uk_hoa_don_thang trên bảng hoa_don.");
+            }
+
+            Integer hasNewUk = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS "
+                            + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hoa_don' AND INDEX_NAME = 'uk_hoa_don_hieu_luc'",
+                    Integer.class);
+            if (hasNewUk == null || hasNewUk == 0) {
+                jdbcTemplate.execute(
+                        "ALTER TABLE hoa_don ADD UNIQUE KEY uk_hoa_don_hieu_luc "
+                                + "(hop_dong_id, thang, nam, loai_hoa_don, con_hieu_luc)");
+                log.info("[DataInitializer] Đã tạo khóa UNIQUE mới uk_hoa_don_hieu_luc trên bảng hoa_don.");
+            }
+        } catch (Exception ex) {
+            log.warn("[DataInitializer] Bỏ qua nâng cấp bảng hoa_don (có thể đang chạy DB in-memory): {}", ex.getMessage());
         }
     }
 

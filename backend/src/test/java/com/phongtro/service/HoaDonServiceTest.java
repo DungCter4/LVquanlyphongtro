@@ -7,6 +7,7 @@ import com.phongtro.dto.ThanhToanRequest;
 import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
 import com.phongtro.enums.LoaiDienNuoc;
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.PhuongThucThanhToan;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
@@ -91,7 +92,8 @@ class HoaDonServiceTest {
 
         when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
         when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.DIEN))
                 .thenReturn(Optional.of(dien));
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.NUOC))
@@ -223,7 +225,8 @@ class HoaDonServiceTest {
 
         when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
         when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
                 .thenReturn(Optional.empty());
         when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L))
@@ -259,7 +262,8 @@ class HoaDonServiceTest {
 
         when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
         when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
                 .thenReturn(Optional.empty());
         when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
@@ -495,7 +499,8 @@ class HoaDonServiceTest {
 
         when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
         when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.DIEN))
                 .thenReturn(Optional.empty());
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(1L, 12, 2026, LoaiDienNuoc.NUOC))
@@ -627,7 +632,8 @@ class HoaDonServiceTest {
 
         when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
         when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
                 .thenReturn(Optional.empty());
         when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
@@ -666,5 +672,49 @@ class HoaDonServiceTest {
                         .phuongThuc(PhuongThucThanhToan.KHAU_TRU_COC)
                         .build()));
         assertTrue(ex.getMessage().contains("Khấu trừ cọc"));
+    }
+
+    @Test
+    @DisplayName("Hủy hóa đơn đặt conHieuLuc = null và CHO PHÉP lập lại hóa đơn cùng tháng với mã mới không trùng")
+    void huyHoaDon_ClearsConHieuLuc_AndAllowsRecreatingSameMonth() {
+        HoaDon oldInv = HoaDon.builder()
+                .id(701L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).loaiHoaDon(LoaiHoaDon.DINH_KY).conHieuLuc(1)
+                .tienPhong(BigDecimal.valueOf(3500000)).tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN).build();
+
+        when(hoaDonRepository.findById(701L)).thenReturn(Optional.of(oldInv));
+        when(thanhToanRepository.existsByHoaDonId(701L)).thenReturn(false);
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
+            HoaDon h = inv.getArgument(0);
+            if (h.getId() == null) h.setId(702L);
+            return h;
+        });
+        when(yeuCauSuaChuaRepository.findByHoaDonId(701L)).thenReturn(Collections.emptyList());
+        when(chiSoDienNuocRepository.findByHoaDonId(701L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.sumSoTienByHoaDonId(anyLong())).thenReturn(BigDecimal.ZERO);
+        when(chiTietHoaDonRepository.findByHoaDonId(anyLong())).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(anyLong())).thenReturn(Collections.emptyList());
+
+        HoaDonResponse cancelled = hoaDonService.huy(701L);
+        assertEquals(TrangThaiHoaDon.DA_HUY, cancelled.getTrangThai());
+        assertNull(oldInv.getConHieuLuc());
+
+        // Lập lại hóa đơn tháng 12/2026 -> vì hóa đơn cũ đã DA_HUY nên không bị chặn và tự sinh mã HD-202612-A101-2
+        when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
+        when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                10L, 12, 2026, LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY)).thenReturn(false);
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
+                .thenReturn(Optional.empty());
+        when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                eq(1L), eq("KHACH_THUE"), anyList())).thenReturn(Collections.emptyList());
+        when(hoaDonRepository.findByMaHoaDon("HD-202612-A101")).thenReturn(Optional.of(oldInv));
+        when(hoaDonRepository.findByMaHoaDon("HD-202612-A101-2")).thenReturn(Optional.empty());
+
+        HoaDonResponse recreated = hoaDonService.create(HoaDonRequest.builder().phongId(1L).thang(12).nam(2026).build());
+        assertEquals("HD-202612-A101-2", recreated.getMaHoaDon());
+        assertEquals(LoaiHoaDon.DINH_KY, recreated.getLoaiHoaDon());
     }
 }

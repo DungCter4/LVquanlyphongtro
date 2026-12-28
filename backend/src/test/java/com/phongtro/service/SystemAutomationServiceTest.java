@@ -9,6 +9,7 @@ import com.phongtro.entity.HopDong;
 import com.phongtro.entity.NguoiThue;
 import com.phongtro.entity.Phong;
 import com.phongtro.entity.ThanhToan;
+import com.phongtro.enums.LoaiHoaDon;
 import com.phongtro.enums.TrangThaiDangKy;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
@@ -140,7 +141,8 @@ class SystemAutomationServiceTest {
 
         when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
         when(hopDongRepository.findAll()).thenReturn(List.of(expiringHd, expiredHd));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(eq(1L), anyInt(), anyInt())).thenReturn(true);
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                eq(1L), anyInt(), anyInt(), eq(LoaiHoaDon.DINH_KY), eq(TrangThaiHoaDon.DA_HUY))).thenReturn(true);
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(anyString(), anyString(), any(LocalDateTime.class)))
                 .thenReturn(false);
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(
@@ -231,7 +233,8 @@ class SystemAutomationServiceTest {
 
         when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(Collections.emptyList());
         when(hopDongRepository.findAll()).thenReturn(List.of(activeHd));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(5L, today.getMonthValue(), today.getYear()))
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                5L, today.getMonthValue(), today.getYear(), LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY))
                 .thenReturn(false);
         when(hoaDonService.create(any(HoaDonRequest.class))).thenReturn(createdRes);
         when(hoaDonRepository.findById(555L)).thenReturn(java.util.Optional.of(createdEntity));
@@ -280,7 +283,8 @@ class SystemAutomationServiceTest {
         when(hoaDonRepository.findByTrangThaiIn(anyList())).thenReturn(List.of(currentInv));
         when(thanhToanRepository.sumSoTienByHoaDonId(600L)).thenReturn(BigDecimal.ZERO);
         when(hopDongRepository.findAll()).thenReturn(List.of(activeHd));
-        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(6L, today.getMonthValue(), today.getYear()))
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNamAndLoaiHoaDonAndTrangThaiNot(
+                6L, today.getMonthValue(), today.getYear(), LoaiHoaDon.DINH_KY, TrangThaiHoaDon.DA_HUY))
                 .thenReturn(true);
         when(hoaDonRepository.findByPhongId(1L)).thenReturn(List.of(currentInv));
         when(thongBaoRepository.existsByLoaiAndTieuDeContainingAndNgayGuiAfter(

@@ -668,6 +668,8 @@ class HopDongServiceTest {
         verify(thanhToanRepository).save(paymentCaptor.capture());
         assertEquals(PhuongThucThanhToan.KHAU_TRU_COC, paymentCaptor.getValue().getPhuongThuc());
         assertEquals("KHAU_TRU_COC", paymentCaptor.getValue().getKenhThanhToan());
+        assertEquals(LoaiHoaDon.QUYET_TOAN, unbilledDien.getHoaDon().getLoaiHoaDon());
+        assertEquals(Integer.valueOf(1), unbilledDien.getHoaDon().getConHieuLuc());
     }
 
     @Test
