@@ -1,7 +1,7 @@
 import React from 'react';
-import { Alert, Button, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Radio, Row, Space } from 'antd';
+import { Alert, Button, Checkbox, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Radio, Row, Space, Tag } from 'antd';
 import type { FormInstance } from 'antd';
-import { CheckCircleOutlined, DollarOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, DollarOutlined, WarningOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { HopDongItem } from '../../api/mockData';
 import { ThanhLyPreviewResponse } from '../../api/services';
@@ -14,6 +14,8 @@ interface HopDongLiquidateModalProps {
   liquidatePreview: ThanhLyPreviewResponse | null;
   liquidatePreviewLoading: boolean;
   getContractDebt: (c: HopDongItem) => number;
+  onChangeNgayTraPhong: (ngayTraIso: string) => void;
+  onNavigate: (path: string) => void;
   onCancel: () => void;
   onFinish: (values: any) => void;
 }
@@ -24,11 +26,14 @@ export const HopDongLiquidateModal: React.FC<HopDongLiquidateModalProps> = ({
   liquidatePreview,
   liquidatePreviewLoading,
   getContractDebt,
+  onChangeNgayTraPhong,
+  onNavigate,
   onCancel,
   onFinish,
 }) => {
   const watchedMatCoc = Boolean(Form.useWatch('matCoc', form));
   const watchedBoiThuong = Number(Form.useWatch('tienBoiThuong', form) || 0);
+  const watchedSkipMissing = Boolean(Form.useWatch('xacNhanBoQuaThieuDuLieu', form));
 
   return (
     <Modal
@@ -121,8 +126,44 @@ export const HopDongLiquidateModal: React.FC<HopDongLiquidateModalProps> = ({
 
             <Row gutter={16}>
               <Col span={12}>
-                <Form.Item label="Ngày trả phòng thực tế" name="ngayTraPhong">
-                  <DatePicker style={{ width: '100%' }} format="DD/MM/YYYY" />
+                <Form.Item
+                  label="Ngày trả phòng thực tế"
+                  name="ngayTraPhong"
+                  rules={[
+                    { required: true, message: 'Vui lòng chọn ngày trả phòng thực tế' },
+                    {
+                      validator: (_, value) => {
+                        if (!value) return Promise.resolve();
+                        const startDay = dayjs(contract.ngayBatDau).startOf('day');
+                        if (startDay.isValid() && value.isBefore(startDay, 'day')) {
+                          return Promise.reject(
+                            new Error(`Không được nhỏ hơn ngày bắt đầu HĐ (${formatDateVN(contract.ngayBatDau)})`)
+                          );
+                        }
+                        if (value.isAfter(today, 'day')) {
+                          return Promise.reject(new Error('Không được chọn ngày trong tương lai'));
+                        }
+                        return Promise.resolve();
+                      },
+                    },
+                  ]}
+                  extra={`Trong khoảng ${formatDateVN(contract.ngayBatDau)} → ${formatDateVN(getTodayVNISO())} (chỉ thanh lý khi bàn giao thực tế)`}
+                >
+                  <DatePicker
+                    style={{ width: '100%' }}
+                    format="DD/MM/YYYY"
+                    disabledDate={(current) => {
+                      if (!current) return false;
+                      const startDay = dayjs(contract.ngayBatDau).startOf('day');
+                      return (startDay.isValid() && current.isBefore(startDay, 'day')) || current.isAfter(today, 'day');
+                    }}
+                    onChange={(val) => {
+                      if (val) {
+                        form.setFieldValue('xacNhanBoQuaThieuDuLieu', false);
+                        onChangeNgayTraPhong(val.format('YYYY-MM-DD'));
+                      }
+                    }}
+                  />
                 </Form.Item>
               </Col>
               <Col span={12}>
@@ -144,6 +185,83 @@ export const HopDongLiquidateModal: React.FC<HopDongLiquidateModalProps> = ({
             <Form.Item label="Ghi chú biên bản thanh lý" name="ghiChu">
               <Input.TextArea rows={2} placeholder="VD: Bàn giao đầy đủ chìa khóa, phòng sạch sẽ..." />
             </Form.Item>
+
+            {liquidatePreview?.coCanhBaoThieuDuLieu && (() => {
+              const missingMeters: string[] = [];
+              if (liquidatePreview.thieuChiSoDienKyCuoi) missingMeters.push('Điện');
+              if (liquidatePreview.thieuChiSoNuocKyCuoi) missingMeters.push('Nước');
+              const missingMonths = liquidatePreview.cacKyThieuHoaDon || [];
+              return (
+                <Alert
+                  type="error"
+                  showIcon
+                  icon={<WarningOutlined />}
+                  style={{ marginBottom: 16 }}
+                  message="Cảnh báo thiếu dữ liệu cuối kỳ trước khi thanh lý"
+                  description={
+                    <div style={{ fontSize: 12.5, lineHeight: 1.7, marginTop: 4 }}>
+                      {missingMeters.length > 0 && (
+                        <div style={{ marginBottom: 4 }}>
+                          • Chưa chốt chỉ số <strong>{missingMeters.join(' & ')}</strong> cho kỳ trả phòng{' '}
+                          <strong>
+                            T{String(liquidatePreview.kyCuoiThang || today.month() + 1).padStart(2, '0')}/
+                            {liquidatePreview.kyCuoiNam || today.year()}
+                          </strong>
+                          .
+                        </div>
+                      )}
+                      {missingMonths.length > 0 && (
+                        <div style={{ marginBottom: 6 }}>
+                          • Chưa lập hóa đơn tiền phòng &amp; dịch vụ cho các kỳ:{' '}
+                          <Space size={4} wrap style={{ marginLeft: 4 }}>
+                            {missingMonths.map((ky) => (
+                              <Tag key={ky} color="red" style={{ margin: 0, fontWeight: 600 }}>
+                                {ky}
+                              </Tag>
+                            ))}
+                          </Space>
+                        </div>
+                      )}
+                      <Space wrap size={8} style={{ marginTop: 4, marginBottom: 8 }}>
+                        {missingMeters.length > 0 && (
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              onCancel();
+                              onNavigate('/dien-nuoc');
+                            }}
+                          >
+                            Đi chốt Điện / Nước ngay
+                          </Button>
+                        )}
+                        {missingMonths.length > 0 && (
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              onCancel();
+                              onNavigate('/hoa-don');
+                            }}
+                          >
+                            Đi lập Hóa đơn ngay
+                          </Button>
+                        )}
+                      </Space>
+                      <Form.Item
+                        name="xacNhanBoQuaThieuDuLieu"
+                        valuePropName="checked"
+                        style={{ marginBottom: 0, marginTop: 4 }}
+                      >
+                        <Checkbox>
+                          <span style={{ color: '#991b1b', fontWeight: 600 }}>
+                            Tôi xác nhận đã kiểm tra và vẫn muốn tiếp tục thanh lý dù thiếu dữ liệu trên
+                          </span>
+                        </Checkbox>
+                      </Form.Item>
+                    </div>
+                  }
+                />
+              );
+            })()}
 
             {liquidatePreview && liquidatePreview.tongKhoanTreo > 0 && (
               <Alert
@@ -221,6 +339,7 @@ export const HopDongLiquidateModal: React.FC<HopDongLiquidateModalProps> = ({
                 <Button
                   type="primary"
                   htmlType="submit"
+                  disabled={Boolean(liquidatePreview?.coCanhBaoThieuDuLieu) && !watchedSkipMissing}
                   icon={<CheckCircleOutlined />}
                   style={{ background: '#10b981', borderColor: '#10b981' }}
                 >

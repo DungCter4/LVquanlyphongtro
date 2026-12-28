@@ -65,6 +65,8 @@ export interface ThanhLyResponse {
   khoanTreoQuyetToan?: number;
   maHoaDonQuyetToan?: string;
   chiTietKhoanTreo?: string[];
+  tongCongNoTruocKhauTru?: number;
+  soTienCocDaKhauTru?: number;
   congNoConLai: number;
   tienBoiThuong: number;
   matCoc?: boolean;
@@ -86,6 +88,12 @@ export interface ThanhLyPreviewResponse {
   tongKhoanTreo: number;
   tongCongNoQuyetToan: number;
   danhSachKhoanTreo: string[];
+  thieuChiSoDienKyCuoi?: boolean;
+  thieuChiSoNuocKyCuoi?: boolean;
+  kyCuoiThang?: number;
+  kyCuoiNam?: number;
+  cacKyThieuHoaDon?: string[];
+  coCanhBaoThieuDuLieu?: boolean;
 }
 
 export interface DashboardThongKe {
@@ -697,8 +705,10 @@ export const hopDongApi = {
     const { data } = await axiosClient.put(`/hop-dong/${id}`, payload);
     return data;
   },
-  previewThanhLy: async (id: number): Promise<ThanhLyPreviewResponse> => {
-    const { data } = await axiosClient.get<ThanhLyPreviewResponse>(`/hop-dong/${id}/xem-truoc-thanh-ly`);
+  previewThanhLy: async (id: number, ngayTraPhong?: string): Promise<ThanhLyPreviewResponse> => {
+    const { data } = await axiosClient.get<ThanhLyPreviewResponse>(`/hop-dong/${id}/xem-truoc-thanh-ly`, {
+      params: ngayTraPhong ? { ngayTraPhong } : undefined,
+    });
     return {
       ...data,
       tienCoc: Number(data.tienCoc || 0),
@@ -709,11 +719,23 @@ export const hopDongApi = {
       tongKhoanTreo: Number(data.tongKhoanTreo || 0),
       tongCongNoQuyetToan: Number(data.tongCongNoQuyetToan || 0),
       danhSachKhoanTreo: data.danhSachKhoanTreo || [],
+      thieuChiSoDienKyCuoi: Boolean(data.thieuChiSoDienKyCuoi),
+      thieuChiSoNuocKyCuoi: Boolean(data.thieuChiSoNuocKyCuoi),
+      kyCuoiThang: data.kyCuoiThang,
+      kyCuoiNam: data.kyCuoiNam,
+      cacKyThieuHoaDon: data.cacKyThieuHoaDon || [],
+      coCanhBaoThieuDuLieu: Boolean(data.coCanhBaoThieuDuLieu),
     };
   },
   thanhLy: async (
     id: number,
-    payload?: { tienBoiThuong?: number; ngayTraPhong?: string; ghiChu?: string; matCoc?: boolean }
+    payload?: {
+      tienBoiThuong?: number;
+      ngayTraPhong?: string;
+      ghiChu?: string;
+      matCoc?: boolean;
+      xacNhanBoQuaThieuDuLieu?: boolean;
+    }
   ): Promise<ThanhLyResponse> => {
     const { data } = await axiosClient.post<ThanhLyResponse>(`/hop-dong/${id}/thanh-ly`, payload || {});
     return data;

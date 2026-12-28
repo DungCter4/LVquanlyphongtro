@@ -263,8 +263,8 @@ class HoaDonServiceTest {
         when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
                 .thenReturn(Optional.empty());
         when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
-        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
-                1L, "KHACH_THUE", TrangThaiSuaChua.DA_SUA)).thenReturn(List.of(repairTenant));
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                eq(1L), eq("KHACH_THUE"), anyList())).thenReturn(List.of(repairTenant));
         when(hoaDonRepository.findByMaHoaDon(anyString())).thenReturn(Optional.empty());
         when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
             HoaDon h = inv.getArgument(0);
@@ -503,8 +503,8 @@ class HoaDonServiceTest {
         when(chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(1L)).thenReturn(List.of(priorDien));
         when(hoaDonRepository.findByPhongId(1L)).thenReturn(List.of(prevPaidInvoice));
         when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
-        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
-                1L, "KHACH_THUE", TrangThaiSuaChua.DA_SUA)).thenReturn(Collections.emptyList());
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                eq(1L), eq("KHACH_THUE"), anyList())).thenReturn(Collections.emptyList());
         when(hoaDonRepository.findByMaHoaDon(anyString())).thenReturn(Optional.empty());
         when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
             HoaDon saved = inv.getArgument(0);
@@ -615,5 +615,56 @@ class HoaDonServiceTest {
                         .build());
         assertEquals(TrangThaiHoaDon.DA_THANH_TOAN, done.getTrangThai());
         assertEquals(2, done.getSoDotToiDa());
+    }
+
+    @Test
+    @DisplayName("Hóa đơn vẫn tự động gom phí sửa chữa KHACH_THUE khi phiếu đã chuyển sang DA_DONG (không bị bỏ sót)")
+    void createHoaDon_IncludesClosedTenantPaidRepairs() {
+        YeuCauSuaChua closedRepair = YeuCauSuaChua.builder()
+                .id(88L).maYeuCau("SC-2026-302").phong(phongA101).tenThietBi("Vòi sen")
+                .noiDung("Khách làm gãy vòi sen").chiPhi(BigDecimal.valueOf(300000))
+                .benChiTra("KHACH_THUE").trangThai(TrangThaiSuaChua.DA_DONG).build();
+
+        when(phongRepository.findById(1L)).thenReturn(Optional.of(phongA101));
+        when(hopDongRepository.findFirstByPhongIdAndTrangThaiIn(eq(1L), anyList())).thenReturn(Optional.of(hopDong));
+        when(hoaDonRepository.existsByHopDongIdAndThangAndNam(10L, 12, 2026)).thenReturn(false);
+        when(chiSoDienNuocRepository.findByPhongIdAndThangAndNamAndLoai(eq(1L), eq(12), eq(2026), any()))
+                .thenReturn(Optional.empty());
+        when(dichVuPhongRepository.findByPhongIdAndNgayKetThucIsNull(1L)).thenReturn(Collections.emptyList());
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                eq(1L), eq("KHACH_THUE"), anyList())).thenReturn(List.of(closedRepair));
+        when(hoaDonRepository.findByMaHoaDon(anyString())).thenReturn(Optional.empty());
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
+            HoaDon h = inv.getArgument(0);
+            h.setId(205L);
+            return h;
+        });
+        when(thanhToanRepository.sumSoTienByHoaDonId(205L)).thenReturn(BigDecimal.ZERO);
+        when(chiTietHoaDonRepository.findByHoaDonId(205L)).thenReturn(Collections.emptyList());
+        when(thanhToanRepository.findByHoaDonIdOrderByNgayThanhToanDesc(205L)).thenReturn(Collections.emptyList());
+
+        HoaDonResponse res = hoaDonService.create(HoaDonRequest.builder().phongId(1L).thang(12).nam(2026).build());
+
+        assertEquals(0, BigDecimal.valueOf(300000).compareTo(res.getTienSuaChua()));
+        assertNotNull(closedRepair.getHoaDon());
+        assertEquals(205L, closedRepair.getHoaDon().getId());
+    }
+
+    @Test
+    @DisplayName("CHẶN chọn thủ công phương thức KHAU_TRU_COC khi thu tiền hóa đơn trực tiếp")
+    void thanhToan_ManualKhauTruCoc_ThrowsBusinessException() {
+        HoaDon hd = HoaDon.builder()
+                .id(607L).maHoaDon("HD-202612-A101").hopDong(hopDong).phong(phongA101)
+                .thang(12).nam(2026).tongTien(BigDecimal.valueOf(3500000))
+                .trangThai(TrangThaiHoaDon.CHUA_THANH_TOAN).build();
+        when(hoaDonRepository.findById(607L)).thenReturn(Optional.of(hd));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> hoaDonService.thanhToan(
+                607L,
+                ThanhToanRequest.builder()
+                        .soTien(BigDecimal.valueOf(3500000))
+                        .phuongThuc(PhuongThucThanhToan.KHAU_TRU_COC)
+                        .build()));
+        assertTrue(ex.getMessage().contains("Khấu trừ cọc"));
     }
 }

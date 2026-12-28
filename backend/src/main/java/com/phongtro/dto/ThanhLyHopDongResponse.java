@@ -25,6 +25,11 @@ public class ThanhLyHopDongResponse {
     private BigDecimal khoanTreoQuyetToan;
     private String maHoaDonQuyetToan;
     private List<String> chiTietKhoanTreo;
+    /** Tổng công nợ (hóa đơn cũ + khoản treo) trước khi đối trừ tiền cọc */
+    private BigDecimal tongCongNoTruocKhauTru;
+    /** Số tiền cọc đã tự động khấu trừ vào các hóa đơn còn nợ */
+    private BigDecimal soTienCocDaKhauTru;
+    /** Công nợ hóa đơn thực sự CÒN LẠI sau khi đã đối trừ tiền cọc (= 0 nếu cọc đã bù hết nợ) */
     private BigDecimal congNoConLai;
     private BigDecimal tienBoiThuong;
     private Boolean matCoc;

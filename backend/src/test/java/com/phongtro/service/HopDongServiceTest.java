@@ -202,15 +202,17 @@ class HopDongServiceTest {
         when(hopDongNguoiThueRepository.findByNguoiThueId(1L)).thenReturn(Collections.emptyList());
 
         ThanhLyHopDongRequest req = ThanhLyHopDongRequest.builder()
-                .ngayTraPhong(LocalDate.of(2026, 12, 31))
+                .ngayTraPhong(LocalDate.now())
                 .tienBoiThuong(BigDecimal.valueOf(500000))
                 .ghiChu("Hỏng bóng đèn")
                 .build();
 
         ThanhLyHopDongResponse res = hopDongService.thanhLy(10L, req);
 
-        // 7,000,000 - 2,500,000 - 500,000 = 4,000,000
-        assertEquals(0, BigDecimal.valueOf(2500000).compareTo(res.getCongNoConLai()));
+        // 7,000,000 - 2,500,000 - 500,000 = 4,000,000; cọc đã bù hết 2.5tr nợ nên congNoConLai = 0
+        assertEquals(0, BigDecimal.valueOf(2500000).compareTo(res.getTongCongNoTruocKhauTru()));
+        assertEquals(0, BigDecimal.valueOf(2500000).compareTo(res.getSoTienCocDaKhauTru()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(res.getCongNoConLai()));
         assertEquals(0, BigDecimal.valueOf(4000000).compareTo(res.getTienCocHoanTra()));
         assertEquals(0, BigDecimal.ZERO.compareTo(res.getTongTienKhachPhaiDongThem()));
         // Đồng bộ trạng thái: phòng TRONG, HĐ DA_THANH_LY, hóa đơn DA_THANH_TOAN, khách DA_TRA
@@ -370,7 +372,7 @@ class HopDongServiceTest {
         UpdateHopDongRequest req = UpdateHopDongRequest.builder()
                 .tienThue(BigDecimal.valueOf(3800000))
                 .tienCoc(BigDecimal.valueOf(7500000))
-                .chuKyThanhToan(3)
+                .chuKyThanhToan(1)
                 .ngayThanhToanHangThang(10)
                 .quyDinh("  Đổi ngày đóng tiền sang ngày 10 theo lương mới  ")
                 .build();
@@ -378,7 +380,7 @@ class HopDongServiceTest {
         HopDongResponse res = hopDongService.update(17L, req);
 
         assertEquals(10, res.getNgayThanhToanHangThang());
-        assertEquals(3, res.getChuKyThanhToan());
+        assertEquals(1, res.getChuKyThanhToan());
         assertEquals(0, BigDecimal.valueOf(3800000).compareTo(res.getTienThue()));
         assertEquals(0, BigDecimal.valueOf(7500000).compareTo(res.getTienCoc()));
         assertEquals("Đổi ngày đóng tiền sang ngày 10 theo lương mới", res.getQuyDinh());
@@ -598,13 +600,13 @@ class HopDongServiceTest {
         YeuCauSuaChua unbilledRepair = YeuCauSuaChua.builder()
                 .id(901L).maYeuCau("SC-2026-901").phong(phongDangThue).tenThietBi("Khóa cửa")
                 .chiPhi(BigDecimal.valueOf(250000)).benChiTra("KHACH_THUE")
-                .trangThai(TrangThaiSuaChua.DA_SUA).build();
+                .trangThai(TrangThaiSuaChua.DA_DONG).build();
 
         when(hopDongRepository.findById(30L)).thenReturn(Optional.of(hd));
         when(hoaDonRepository.findByHopDongIdAndTrangThaiIn(eq(30L), anyList())).thenReturn(Collections.emptyList());
         when(chiSoDienNuocRepository.findByPhongIdAndHoaDonIsNull(1L)).thenReturn(List.of(unbilledDien));
-        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
-                1L, "KHACH_THUE", TrangThaiSuaChua.DA_SUA)).thenReturn(List.of(unbilledRepair));
+        when(yeuCauSuaChuaRepository.findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                eq(1L), eq("KHACH_THUE"), anyList())).thenReturn(List.of(unbilledRepair));
         when(hoaDonRepository.findByMaHoaDon("QT-HD-2026-030")).thenReturn(Optional.empty());
         when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> {
             HoaDon invObj = inv.getArgument(0);
@@ -621,19 +623,38 @@ class HopDongServiceTest {
         when(phongRepository.save(any(Phong.class))).thenAnswer(inv -> inv.getArgument(0));
         when(hopDongNguoiThueRepository.findByHopDongId(30L)).thenReturn(Collections.emptyList());
 
-        // 1. Preview trước khi thanh lý phải thấy đúng 850.000 đ khoản treo
-        com.phongtro.dto.ThanhLyPreviewResponse preview = hopDongService.previewThanhLy(30L);
+        // 1. Preview trước khi thanh lý phải thấy đúng 850.000 đ khoản treo (kể cả phiếu sửa chữa DA_DONG) và cảnh báo thiếu nước/hóa đơn
+        com.phongtro.dto.ThanhLyPreviewResponse preview = hopDongService.previewThanhLy(30L, LocalDate.of(2026, 12, 28));
         assertEquals(0, BigDecimal.valueOf(600000).compareTo(preview.getTienDienChuaLapHoaDon()));
         assertEquals(0, BigDecimal.valueOf(250000).compareTo(preview.getTienSuaChuaChuaLapHoaDon()));
         assertEquals(0, BigDecimal.valueOf(850000).compareTo(preview.getTongKhoanTreo()));
         assertEquals(2, preview.getDanhSachKhoanTreo().size());
+        assertTrue(Boolean.TRUE.equals(preview.getCoCanhBaoThieuDuLieu()));
+        assertTrue(Boolean.TRUE.equals(preview.getThieuChiSoNuocKyCuoi()));
 
-        // 2. Thanh lý tự lập hóa đơn QT-HD-2026-030, khấu trừ 850k từ cọc 7tr -> hoàn trả 6.150.000 đ
+        // 2. Nếu không xác nhận bỏ qua thiếu dữ liệu -> Backend chặn ngay để không bỏ sót tiền
+        BusinessException missingEx = assertThrows(BusinessException.class, () ->
+                hopDongService.thanhLy(30L, ThanhLyHopDongRequest.builder()
+                        .ngayTraPhong(LocalDate.of(2026, 12, 28))
+                        .tienBoiThuong(BigDecimal.ZERO)
+                        .matCoc(false)
+                        .build()));
+        assertTrue(missingEx.getMessage().contains("chưa ghi chỉ số") || missingEx.getMessage().contains("chưa lập hóa đơn"));
+
+        // 3. Khi xác nhận bỏ qua thiếu dữ liệu -> lập hóa đơn QT-HD-2026-030, khấu trừ 850k bằng KHAU_TRU_COC, congNoConLai = 0
         ThanhLyHopDongResponse res = hopDongService.thanhLy(30L,
-                ThanhLyHopDongRequest.builder().tienBoiThuong(BigDecimal.ZERO).matCoc(false).build());
+                ThanhLyHopDongRequest.builder()
+                        .ngayTraPhong(LocalDate.of(2026, 12, 28))
+                        .tienBoiThuong(BigDecimal.ZERO)
+                        .matCoc(false)
+                        .xacNhanBoQuaThieuDuLieu(true)
+                        .build());
 
         assertEquals("QT-HD-2026-030", res.getMaHoaDonQuyetToan());
         assertEquals(0, BigDecimal.valueOf(850000).compareTo(res.getKhoanTreoQuyetToan()));
+        assertEquals(0, BigDecimal.valueOf(850000).compareTo(res.getTongCongNoTruocKhauTru()));
+        assertEquals(0, BigDecimal.valueOf(850000).compareTo(res.getSoTienCocDaKhauTru()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(res.getCongNoConLai()));
         assertEquals(0, BigDecimal.valueOf(6150000).compareTo(res.getTienCocHoanTra()));
         assertEquals(0, BigDecimal.ZERO.compareTo(res.getTongTienKhachPhaiDongThem()));
         assertNotNull(unbilledDien.getHoaDon());
@@ -642,5 +663,54 @@ class HopDongServiceTest {
         assertEquals(777L, unbilledRepair.getHoaDon().getId());
         verify(chiSoDienNuocRepository).save(unbilledDien);
         verify(yeuCauSuaChuaRepository).save(unbilledRepair);
+
+        ArgumentCaptor<ThanhToan> paymentCaptor = ArgumentCaptor.forClass(ThanhToan.class);
+        verify(thanhToanRepository).save(paymentCaptor.capture());
+        assertEquals(PhuongThucThanhToan.KHAU_TRU_COC, paymentCaptor.getValue().getPhuongThuc());
+        assertEquals("KHAU_TRU_COC", paymentCaptor.getValue().getKenhThanhToan());
+    }
+
+    @Test
+    @DisplayName("CHẶN chu kỳ thanh toán khác 1 tháng/lần khi tạo và sửa hợp đồng")
+    void billingCycle_NonMonthly_ThrowsBusinessException() {
+        HopDongRequest createReq = HopDongRequest.builder()
+                .phongId(2L).nguoiDaiDienId(1L)
+                .ngayBatDau(LocalDate.now()).ngayKetThuc(LocalDate.now().plusMonths(6))
+                .tienThue(BigDecimal.valueOf(3500000)).tienCoc(BigDecimal.valueOf(7000000))
+                .chuKyThanhToan(3).ngayThanhToanHangThang(5).build();
+        BusinessException createEx = assertThrows(BusinessException.class, () -> hopDongService.create(createReq));
+        assertTrue(createEx.getMessage().contains("1 tháng/lần"));
+
+        HopDong hd = HopDong.builder()
+                .id(31L).maHopDong("HD-2026-031").phong(phongDangThue).nguoiDaiDien(khach1)
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC).build();
+        when(hopDongRepository.findById(31L)).thenReturn(Optional.of(hd));
+        UpdateHopDongRequest updateReq = UpdateHopDongRequest.builder()
+                .tienThue(BigDecimal.valueOf(3500000)).tienCoc(BigDecimal.valueOf(7000000))
+                .chuKyThanhToan(6).ngayThanhToanHangThang(5).build();
+        BusinessException updateEx = assertThrows(BusinessException.class, () -> hopDongService.update(31L, updateReq));
+        assertTrue(updateEx.getMessage().contains("1 tháng/lần"));
+    }
+
+    @Test
+    @DisplayName("CHẶN thanh lý nếu ngày trả phòng < ngày bắt đầu hoặc nằm trong tương lai (Phương án A)")
+    void thanhLy_InvalidNgayTraPhong_ThrowsBusinessException() {
+        LocalDate today = LocalDate.now();
+        HopDong hd = HopDong.builder()
+                .id(32L).maHopDong("HD-2026-032").phong(phongDangThue).nguoiDaiDien(khach1)
+                .ngayBatDau(today.minusDays(10)).ngayKetThuc(today.plusMonths(5))
+                .tienThue(BigDecimal.valueOf(3500000)).tienCoc(BigDecimal.valueOf(7000000))
+                .trangThai(TrangThaiHopDong.DANG_HIEU_LUC).build();
+        when(hopDongRepository.findById(32L)).thenReturn(Optional.of(hd));
+
+        BusinessException beforeStartEx = assertThrows(BusinessException.class, () ->
+                hopDongService.thanhLy(32L, ThanhLyHopDongRequest.builder()
+                        .ngayTraPhong(today.minusDays(11)).build()));
+        assertTrue(beforeStartEx.getMessage().contains("không được nhỏ hơn ngày bắt đầu"));
+
+        BusinessException futureEx = assertThrows(BusinessException.class, () ->
+                hopDongService.thanhLy(32L, ThanhLyHopDongRequest.builder()
+                        .ngayTraPhong(today.plusDays(1)).build()));
+        assertTrue(futureEx.getMessage().contains("không được nằm trong tương lai"));
     }
 }

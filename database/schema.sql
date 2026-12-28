@@ -335,7 +335,7 @@ CREATE TABLE thanh_toan (
     hoa_don_id BIGINT NOT NULL COMMENT 'Hóa đơn được thanh toán',
     so_tien DECIMAL(15,2) NOT NULL COMMENT 'Số tiền thanh toán',
     ngay_thanh_toan DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT 'Ngày giờ thanh toán',
-    phuong_thuc ENUM('TIEN_MAT','CHUYEN_KHOAN') NOT NULL DEFAULT 'TIEN_MAT' COMMENT 'Phương thức: Tiền mặt hoặc Chuyển khoản',
+    phuong_thuc ENUM('TIEN_MAT','CHUYEN_KHOAN','KHAU_TRU_COC') NOT NULL DEFAULT 'TIEN_MAT' COMMENT 'Phương thức: Tiền mặt, Chuyển khoản hoặc Khấu trừ cọc khi thanh lý',
     ngan_hang VARCHAR(100) COMMENT 'Tên ngân hàng (nếu chuyển khoản)',
     ma_giao_dich VARCHAR(100) COMMENT 'Mã giao dịch chuyển khoản',
     nguoi_xac_nhan VARCHAR(100) COMMENT 'Người xác nhận thanh toán',

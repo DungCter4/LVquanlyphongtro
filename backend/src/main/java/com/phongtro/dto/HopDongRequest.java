@@ -44,8 +44,8 @@ public class HopDongRequest {
     @DecimalMin(value = "0.0", message = "Tiền cọc không được âm")
     private BigDecimal tienCoc;
 
-    @Min(value = 1, message = "Chu kỳ thanh toán tối thiểu 1 tháng")
-    @Max(value = 12, message = "Chu kỳ thanh toán tối đa 12 tháng")
+    @Min(value = 1, message = "Hệ thống áp dụng cố định chu kỳ thanh toán 1 tháng/lần")
+    @Max(value = 1, message = "Hệ thống áp dụng cố định chu kỳ thanh toán 1 tháng/lần")
     private Integer chuKyThanhToan;
 
     @Min(value = 1, message = "Ngày thanh toán từ 1 đến 28")

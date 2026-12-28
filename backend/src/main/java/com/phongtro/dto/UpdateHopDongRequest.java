@@ -26,8 +26,8 @@ public class UpdateHopDongRequest {
     private BigDecimal tienCoc;
 
     @NotNull(message = "Chu kỳ thanh toán không được để trống")
-    @Min(value = 1, message = "Chu kỳ thanh toán tối thiểu 1 tháng")
-    @Max(value = 12, message = "Chu kỳ thanh toán tối đa 12 tháng")
+    @Min(value = 1, message = "Hệ thống áp dụng cố định chu kỳ thanh toán 1 tháng/lần")
+    @Max(value = 1, message = "Hệ thống áp dụng cố định chu kỳ thanh toán 1 tháng/lần")
     private Integer chuKyThanhToan;
 
     @NotNull(message = "Ngày đóng tiền hàng tháng không được để trống")

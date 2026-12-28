@@ -298,6 +298,26 @@ export const DanhSachHoaDon: React.FC = () => {
     }
   };
 
+  const computeDefaultDueDate = useCallback(
+    (phongId: number | undefined, thang: number, nam: number) => {
+      const activeContract = hopDongList.find(
+        (hd) =>
+          hd.phongId === phongId &&
+          (hd.trangThai === TrangThaiHopDong.DANG_HIEU_LUC || hd.trangThai === TrangThaiHopDong.SAP_HET_HAN)
+      );
+      const payDay = Math.min(28, Math.max(1, activeContract?.ngayThanhToanHangThang || 5));
+      let dueDate = dayjs(`${nam}-${String(thang).padStart(2, '0')}-01`).date(payDay);
+      if (activeContract?.ngayBatDau) {
+        const start = dayjs(activeContract.ngayBatDau);
+        if (start.isValid() && start.year() === nam && start.month() + 1 === thang && start.isAfter(dueDate, 'day')) {
+          dueDate = start;
+        }
+      }
+      return dueDate.format('YYYY-MM-DD');
+    },
+    [hopDongList]
+  );
+
   const syncCreateUtilityFields = useCallback(
     (phongId: number | undefined, thang: number, nam: number) => {
       const dien = getMeterInfoForPeriod(phongId, thang, nam, LoaiDienNuoc.DIEN);
@@ -307,16 +327,17 @@ export const DanhSachHoaDon: React.FC = () => {
         donGiaDien: dien.donGia,
         soM3Nuoc: nuoc.soTieuThu,
         donGiaNuoc: nuoc.donGia,
+        hanThanhToan: computeDefaultDueDate(phongId, thang, nam),
       });
     },
-    [createForm, getMeterInfoForPeriod]
+    [createForm, getMeterInfoForPeriod, computeDefaultDueDate]
   );
 
   const pendingRepairFees = yeuCauList.filter(
     (yc) =>
       yc.phongId === selectedCreatePhongId &&
       yc.benChiTra === 'KHACH_THUE' &&
-      yc.trangThai === 'DA_SUA' &&
+      (yc.trangThai === 'DA_SUA' || yc.trangThai === 'DA_DONG') &&
       !yc.maHoaDon &&
       (yc.chiPhi || 0) > 0
   );
@@ -458,20 +479,7 @@ export const DanhSachHoaDon: React.FC = () => {
     const targetNam = prefillNam ?? now.getFullYear();
     const dien = getMeterInfoForPeriod(firstOccupied?.id, targetThang, targetNam, LoaiDienNuoc.DIEN);
     const nuoc = getMeterInfoForPeriod(firstOccupied?.id, targetThang, targetNam, LoaiDienNuoc.NUOC);
-
-    const activeContract = hopDongList.find(
-      (hd) =>
-        hd.phongId === firstOccupied?.id &&
-        (hd.trangThai === TrangThaiHopDong.DANG_HIEU_LUC || hd.trangThai === TrangThaiHopDong.SAP_HET_HAN)
-    );
-    const payDay = Math.min(28, Math.max(1, activeContract?.ngayThanhToanHangThang || 5));
-    let dueDate = dayjs(`${targetNam}-${String(targetThang).padStart(2, '0')}-01`).date(payDay);
-    if (activeContract?.ngayBatDau) {
-      const start = dayjs(activeContract.ngayBatDau);
-      if (start.isValid() && start.year() === targetNam && start.month() + 1 === targetThang && start.isAfter(dueDate, 'day')) {
-        dueDate = start;
-      }
-    }
+    const defaultDueDate = computeDefaultDueDate(firstOccupied?.id, targetThang, targetNam);
 
     setSelectedCreatePhongId(firstOccupied?.id);
     setSelectedCreateThang(targetThang);
@@ -484,7 +492,7 @@ export const DanhSachHoaDon: React.FC = () => {
       donGiaDien: dien.donGia,
       soM3Nuoc: nuoc.soTieuThu,
       donGiaNuoc: nuoc.donGia,
-      hanThanhToan: dueDate.format('YYYY-MM-DD'),
+      hanThanhToan: defaultDueDate,
     });
     setIsCreateModalOpen(true);
   };
@@ -951,7 +959,6 @@ export const DanhSachHoaDon: React.FC = () => {
       | { kind: 'UNPAID'; invoice: HoaDonItem; missingUtility: boolean }
       | { kind: 'OVERDUE'; invoice: HoaDonItem; missingUtility: boolean; overdueDays: number }
       | { kind: 'MISSING'; thang: number; nam: number; payDay: number }
-      | { kind: 'PENDING_DAY'; thang: number; nam: number; payDay: number }
       | { kind: 'NA' };
 
     const rows: Array<{
@@ -1001,7 +1008,7 @@ export const DanhSachHoaDon: React.FC = () => {
           }
         } else if (meta.isContractActive && ymNum >= meta.startYmNum && ymNum <= curYmNum) {
           if (ymNum === curYmNum && curDay < meta.payDay) {
-            cells[p.key] = { kind: 'PENDING_DAY', thang: p.thang, nam: p.nam, payDay: meta.payDay };
+            cells[p.key] = { kind: 'NA' };
           } else {
             expectedCount++;
             missingCount++;

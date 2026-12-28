@@ -55,6 +55,7 @@ interface SummaryKpi {
   collectionRate: number;
   bankPaid: number;
   cashPaid: number;
+  depositDeducted?: number;
   activeDepositPool: number;
 }
 
@@ -522,6 +523,12 @@ export const DashboardSummaryView: React.FC<DashboardSummaryViewProps> = ({
               CK: <strong style={{ color: '#0f172a' }}>{formatShortVND(kpi.bankPaid)}</strong>
               {' • '}
               Tiền mặt: <strong style={{ color: '#0f172a' }}>{formatShortVND(kpi.cashPaid)}</strong>
+              {(kpi.depositDeducted || 0) > 0 && (
+                <>
+                  {' • '}
+                  Trừ cọc: <strong style={{ color: '#0284c7' }}>{formatShortVND(kpi.depositDeducted || 0)}</strong>
+                </>
+              )}
             </div>
 
             <div

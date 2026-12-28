@@ -89,7 +89,8 @@ interface DataContextType {
     ghiChu?: string,
     tienBoiThuong?: number,
     matCoc?: boolean,
-    ngayTraPhong?: string
+    ngayTraPhong?: string,
+    xacNhanBoQuaThieuDuLieu?: boolean
   ) => Promise<ActionResult<ThanhLyResponse>>;
   cancelHopDong: (contractId: number, lyDo?: string) => Promise<ActionResult>;
   renewHopDong: (
@@ -502,7 +503,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ghiChu?: string,
     tienBoiThuong = 0,
     matCoc = false,
-    ngayTraPhong?: string
+    ngayTraPhong?: string,
+    xacNhanBoQuaThieuDuLieu = false
   ): Promise<ActionResult<ThanhLyResponse>> => {
     try {
       const res = await hopDongApi.thanhLy(contractId, {
@@ -510,6 +512,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tienBoiThuong,
         matCoc: Boolean(matCoc),
         ngayTraPhong: ngayTraPhong || getTodayVNISO(),
+        xacNhanBoQuaThieuDuLieu: Boolean(xacNhanBoQuaThieuDuLieu),
       });
       await refreshAllData();
       return { success: true, message: res.thongBao, data: res };

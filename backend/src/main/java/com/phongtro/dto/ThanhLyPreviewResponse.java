@@ -24,4 +24,11 @@ public class ThanhLyPreviewResponse {
     private BigDecimal tongKhoanTreo;
     private BigDecimal tongCongNoQuyetToan;
     private List<String> danhSachKhoanTreo;
+    /** Kiểm tra thiếu chỉ số điện/nước kỳ cuối & thiếu hóa đơn định kỳ trước khi thanh lý */
+    private Boolean thieuChiSoDienKyCuoi;
+    private Boolean thieuChiSoNuocKyCuoi;
+    private Integer kyCuoiThang;
+    private Integer kyCuoiNam;
+    private List<String> cacKyThieuHoaDon;
+    private Boolean coCanhBaoThieuDuLieu;
 }

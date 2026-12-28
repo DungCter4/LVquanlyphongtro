@@ -24,5 +24,9 @@ public class ThanhLyHopDongRequest {
     @Builder.Default
     private Boolean matCoc = false;
 
+    /** true = Chủ trọ xác nhận tiếp tục thanh lý dù chưa chốt đủ chỉ số điện nước kỳ cuối hoặc còn kỳ chưa lập hóa đơn */
+    @Builder.Default
+    private Boolean xacNhanBoQuaThieuDuLieu = false;
+
     private String ghiChu;
 }

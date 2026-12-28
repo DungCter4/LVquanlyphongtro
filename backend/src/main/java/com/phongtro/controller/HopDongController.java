@@ -5,11 +5,13 @@ import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.service.HopDongService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -49,8 +51,10 @@ public class HopDongController {
 
     @GetMapping("/{id}/xem-truoc-thanh-ly")
     @PreAuthorize("hasAnyRole('ADMIN', 'QUAN_LY')")
-    public ResponseEntity<ThanhLyPreviewResponse> previewThanhLy(@PathVariable Long id) {
-        return ResponseEntity.ok(hopDongService.previewThanhLy(id));
+    public ResponseEntity<ThanhLyPreviewResponse> previewThanhLy(
+            @PathVariable Long id,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate ngayTraPhong) {
+        return ResponseEntity.ok(hopDongService.previewThanhLy(id, ngayTraPhong));
     }
 
     @PostMapping("/{id}/thanh-ly")

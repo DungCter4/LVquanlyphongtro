@@ -36,6 +36,9 @@ export function buildVietQrImageUrl(
 }
 
 export function getShortPaymentMethod(tt: LichSuThanhToanItem): { label: string; color: string } {
+  if (tt.phuongThuc === 'KHAU_TRU_COC' || tt.kenhThanhToan === 'KHAU_TRU_COC') {
+    return { label: 'Khấu trừ cọc', color: 'cyan' };
+  }
   if (tt.kenhThanhToan === 'VNPAY') return { label: 'VNPay', color: 'purple' };
   if (tt.kenhThanhToan === 'VIETQR') return { label: 'VietQR', color: 'geekblue' };
   if (tt.phuongThuc === 'CHUYEN_KHOAN') return { label: 'Chuyển khoản', color: 'geekblue' };

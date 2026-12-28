@@ -3,6 +3,7 @@ package com.phongtro.service;
 import com.phongtro.dto.*;
 import com.phongtro.enums.TrangThaiHopDong;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public interface HopDongService {
@@ -11,6 +12,7 @@ public interface HopDongService {
     HopDongResponse create(HopDongRequest request);
     HopDongResponse update(Long id, UpdateHopDongRequest request);
     ThanhLyPreviewResponse previewThanhLy(Long id);
+    ThanhLyPreviewResponse previewThanhLy(Long id, LocalDate ngayTraPhong);
     ThanhLyHopDongResponse thanhLy(Long id, ThanhLyHopDongRequest request);
     HopDongResponse huy(Long id, String lyDo);
     HopDongResponse giaHan(Long id, GiaHanHopDongRequest request);

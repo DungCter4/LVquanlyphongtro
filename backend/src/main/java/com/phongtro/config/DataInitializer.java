@@ -15,6 +15,7 @@ import com.phongtro.service.HopDongService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,10 +53,12 @@ public class DataInitializer implements CommandLineRunner {
     private final HopDongService hopDongService;
     private final HoaDonService hoaDonService;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
 
     @Override
     @Transactional
     public void run(String... args) {
+        ensureSchemaCompatibility();
         ensureDemoUsers();
         migrateLegacy2024DatesToCurrentTimeline();
         migrateLegacyPerUseServices();
@@ -63,9 +66,45 @@ public class DataInitializer implements CommandLineRunner {
         expireStaleVnpayTransactions();
         backfillMeterInvoiceLinks();
         backfillBookingDepositDates();
+        normalizeContractBillingCycle();
         ensureRoomPhotosAndInterior();
         hopDongService.syncContractStatuses();
         hoaDonService.syncOverdueInvoices();
+    }
+
+    /**
+     * Đồng bộ ENUM thanh_toan.phuong_thuc bổ sung KHAU_TRU_COC trên DB hiện có
+     * và chuyển các bản ghi khấu trừ cọc cũ (từng lưu nhầm thành TIEN_MAT) sang KHAU_TRU_COC.
+     */
+    private void ensureSchemaCompatibility() {
+        try {
+            jdbcTemplate.execute(
+                    "ALTER TABLE thanh_toan MODIFY COLUMN phuong_thuc "
+                            + "ENUM('TIEN_MAT','CHUYEN_KHOAN','KHAU_TRU_COC') NOT NULL DEFAULT 'TIEN_MAT'");
+            int migrated = jdbcTemplate.update(
+                    "UPDATE thanh_toan SET phuong_thuc = 'KHAU_TRU_COC', kenh_thanh_toan = 'KHAU_TRU_COC' "
+                            + "WHERE phuong_thuc = 'TIEN_MAT' AND ghi_chu LIKE 'Khấu trừ từ tiền cọc%'");
+            if (migrated > 0) {
+                log.info("[DataInitializer] Đã chuẩn hóa {} bản ghi khấu trừ cọc sang phương thức KHAU_TRU_COC.", migrated);
+            }
+        } catch (Exception ex) {
+            log.debug("[DataInitializer] Bỏ qua nâng cấp ENUM phuong_thuc (có thể đang chạy DB in-memory): {}", ex.getMessage());
+        }
+    }
+
+    private void normalizeContractBillingCycle() {
+        List<HopDong> all = hopDongRepository.findAll();
+        int updated = 0;
+        for (HopDong hd : all) {
+            if (hd.getChuKyThanhToan() == null || hd.getChuKyThanhToan() != 1) {
+                hd.setChuKyThanhToan(1);
+                hopDongRepository.save(hd);
+                updated++;
+            }
+        }
+        if (updated > 0) {
+            log.info("[DataInitializer] Đã chuẩn hóa chu kỳ thanh toán về 1 tháng/lần cho {} hợp đồng.", updated);
+        }
     }
 
     private void backfillMeterInvoiceLinks() {

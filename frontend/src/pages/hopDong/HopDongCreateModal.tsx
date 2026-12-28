@@ -249,8 +249,12 @@ export const HopDongCreateModal: React.FC<HopDongCreateModalProps> = ({
 
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item label="Chu kỳ thanh toán (tháng/lần)" name="chuKyThanhToan">
-                <InputNumber min={1} max={12} style={{ width: '100%' }} />
+              <Form.Item
+                label="Chu kỳ thanh toán (cố định)"
+                name="chuKyThanhToan"
+                extra="Cố định 1 tháng/lần để đồng bộ với lập hóa đơn & chốt điện nước hàng tháng"
+              >
+                <InputNumber min={1} max={1} disabled addonAfter="tháng / lần" style={{ width: '100%' }} />
               </Form.Item>
             </Col>
             <Col span={12}>

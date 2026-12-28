@@ -18,7 +18,6 @@ export type MatrixCellState =
   | { kind: 'UNPAID'; invoice: HoaDonItem; missingUtility: boolean }
   | { kind: 'OVERDUE'; invoice: HoaDonItem; missingUtility: boolean; overdueDays: number }
   | { kind: 'MISSING'; thang: number; nam: number; payDay: number }
-  | { kind: 'PENDING_DAY'; thang: number; nam: number; payDay: number }
   | { kind: 'NA' };
 
 export interface MatrixRoomRow {
@@ -71,7 +70,6 @@ export const HoaDonMatrixView: React.FC<HoaDonMatrixViewProps> = ({
         <Tag color="orange">○ Chưa đóng</Tag>
         <Tag color="red">! Quá hạn</Tag>
         <Tag color="magenta">🚨 Sót chưa lập HĐ</Tag>
-        <Tag color="default">⏳ Chưa tới ngày đóng</Tag>
       </Space>
       <Text type="secondary" style={{ fontSize: 12 }}>
         Bấm trực tiếp vào từng ô tháng để lập hóa đơn bù, cập nhật Đ/N, thu tiền hoặc xem phiếu chi tiết.
@@ -114,17 +112,6 @@ export const HoaDonMatrixView: React.FC<HoaDonMatrixViewProps> = ({
             const cell = r.cells[p.key];
             if (!cell || cell.kind === 'NA') {
               return <span style={{ color: '#cbd5e1', fontSize: 13 }}>—</span>;
-            }
-            if (cell.kind === 'PENDING_DAY') {
-              return (
-                <Tooltip
-                  title={`Hợp đồng thu tiền vào ngày ${cell.payDay}/${cell.thang}/${cell.nam} (chưa tới hạn)`}
-                >
-                  <Tag color="default" style={{ margin: 0, fontSize: 11 }}>
-                    ⏳ Ngày {cell.payDay}
-                  </Tag>
-                </Tooltip>
-              );
             }
             if (cell.kind === 'MISSING') {
               return (

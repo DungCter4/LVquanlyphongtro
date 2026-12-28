@@ -4,6 +4,7 @@ import com.phongtro.dto.*;
 import com.phongtro.entity.*;
 import com.phongtro.enums.DonViTinh;
 import com.phongtro.enums.LoaiDienNuoc;
+import com.phongtro.enums.PhuongThucThanhToan;
 import com.phongtro.enums.TrangThaiHoaDon;
 import com.phongtro.enums.TrangThaiHopDong;
 import com.phongtro.enums.TrangThaiSuaChua;
@@ -357,12 +358,14 @@ public class HoaDonServiceImpl implements HoaDonService {
             }
         }
 
-        // 6b. Tiền sửa chữa do khách thuê chịu (phiếu DA_SUA, benChiTra = KHACH_THUE, chưa kết chuyển vào hóa đơn nào)
+        // 6b. Tiền sửa chữa do khách thuê chịu (phiếu DA_SUA hoặc DA_DONG, benChiTra = KHACH_THUE, chưa kết chuyển vào hóa đơn nào)
         BigDecimal tienSuaChua = BigDecimal.ZERO;
         List<YeuCauSuaChua> linkedRepairs = new ArrayList<>();
         List<YeuCauSuaChua> pendingRepairs = yeuCauSuaChuaRepository
-                .findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(
-                        phong.getId(), "KHACH_THUE", TrangThaiSuaChua.DA_SUA);
+                .findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(
+                        phong.getId(),
+                        "KHACH_THUE",
+                        List.of(TrangThaiSuaChua.DA_SUA, TrangThaiSuaChua.DA_DONG));
         if (pendingRepairs != null) {
             for (YeuCauSuaChua yc : pendingRepairs) {
                 if (yc.getChiPhi() != null && yc.getChiPhi().compareTo(BigDecimal.ZERO) > 0) {
@@ -666,6 +669,9 @@ public class HoaDonServiceImpl implements HoaDonService {
         }
         if (request.getSoTien() == null || request.getSoTien().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("Số tiền thanh toán phải lớn hơn 0!");
+        }
+        if (request.getPhuongThuc() == PhuongThucThanhToan.KHAU_TRU_COC) {
+            throw new BusinessException("Phương thức Khấu trừ cọc chỉ được hệ thống tự động ghi nhận khi thanh lý hợp đồng!");
         }
 
         BigDecimal daThanhToan = thanhToanRepository.sumSoTienByHoaDonId(hoaDonId);

@@ -18,5 +18,6 @@ public interface YeuCauSuaChuaRepository extends JpaRepository<YeuCauSuaChua, Lo
     long countByTrangThaiNotIn(Collection<TrangThaiSuaChua> trangThais);
     boolean existsByTaiSanPhongIdAndIdNotAndTrangThaiNotIn(Long taiSanPhongId, Long id, Collection<TrangThaiSuaChua> trangThais);
     List<YeuCauSuaChua> findByPhongIdAndBenChiTraAndTrangThaiAndHoaDonIsNull(Long phongId, String benChiTra, TrangThaiSuaChua trangThai);
+    List<YeuCauSuaChua> findByPhongIdAndBenChiTraAndTrangThaiInAndHoaDonIsNull(Long phongId, String benChiTra, Collection<TrangThaiSuaChua> trangThais);
     List<YeuCauSuaChua> findByHoaDonId(Long hoaDonId);
 }

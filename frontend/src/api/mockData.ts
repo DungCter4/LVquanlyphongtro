@@ -655,7 +655,7 @@ export interface LichSuThanhToanItem {
   conLaiHoaDon?: number;
   soTien: number;
   ngayThanhToan: string;
-  phuongThuc: 'TIEN_MAT' | 'CHUYEN_KHOAN' | 'VI_DIEN_TU';
+  phuongThuc: 'TIEN_MAT' | 'CHUYEN_KHOAN' | 'KHAU_TRU_COC' | 'VI_DIEN_TU';
   nganHang?: string;
   maGiaoDich?: string;
   nguoiXacNhan: string;

@@ -203,7 +203,7 @@ export const DanhSachHopDong: React.FC = () => {
       ngayKetThuc: values.dates[1].format('YYYY-MM-DD'),
       tienThue: values.tienThue,
       tienCoc: values.tienCoc,
-      chuKyThanhToan: values.chuKyThanhToan,
+      chuKyThanhToan: 1,
       ngayThanhToanHangThang: values.ngayThanhToanHangThang,
       trangThai: values.trangThai || TrangThaiHopDong.DANG_HIEU_LUC,
       quyDinh: values.quyDinh || 'Thanh toán định kỳ đúng hạn, giữ gìn vệ sinh chung.',
@@ -232,6 +232,15 @@ export const DanhSachHopDong: React.FC = () => {
       .reduce((sum, h) => sum + Number(h.conLai || 0), 0);
   };
 
+  const loadLiquidatePreview = (contractId: number, ngayTraIso: string) => {
+    setLiquidatePreviewLoading(true);
+    hopDongApi
+      .previewThanhLy(contractId, ngayTraIso)
+      .then((preview) => setLiquidatePreview(preview))
+      .catch(() => setLiquidatePreview(null))
+      .finally(() => setLiquidatePreviewLoading(false));
+  };
+
   const handleOpenLiquidateModal = (contract: HopDongItem) => {
     setLiquidateContract(contract);
     setLiquidatePreview(null);
@@ -241,18 +250,14 @@ export const DanhSachHopDong: React.FC = () => {
     liquidateForm.setFieldsValue({
       ngayTraPhong: today,
       matCoc: false,
+      xacNhanBoQuaThieuDuLieu: false,
       tienBoiThuong: 0,
       ghiChu:
         daysLeft <= 0
           ? 'Hết hạn hợp đồng, trả phòng đúng quy trình'
           : 'Thỏa thuận chấm dứt hợp đồng sớm',
     });
-    setLiquidatePreviewLoading(true);
-    hopDongApi
-      .previewThanhLy(contract.id)
-      .then((preview) => setLiquidatePreview(preview))
-      .catch(() => setLiquidatePreview(null))
-      .finally(() => setLiquidatePreviewLoading(false));
+    loadLiquidatePreview(contract.id, today.format('YYYY-MM-DD'));
   };
 
   const handleSubmitLiquidate = async (values: any) => {
@@ -265,7 +270,8 @@ export const DanhSachHopDong: React.FC = () => {
       values.ghiChu,
       Number(values.tienBoiThuong || 0),
       Boolean(values.matCoc),
-      ngayTraStr
+      ngayTraStr,
+      Boolean(values.xacNhanBoQuaThieuDuLieu)
     );
     if (res.success) {
       const finishedContractId = liquidateContract.id;
@@ -275,6 +281,9 @@ export const DanhSachHopDong: React.FC = () => {
       }
       if (res.data) {
         const fmt = (v: number) => `${new Intl.NumberFormat('vi-VN').format(v)} đ`;
+        const tongNoTruoc = Number(res.data.tongCongNoTruocKhauTru ?? res.data.congNoConLai ?? 0);
+        const daKhauTruCoc = Number(res.data.soTienCocDaKhauTru || 0);
+        const noSauKhauTru = Number(res.data.congNoConLai || 0);
         Modal.success({
           title: `Quyết toán thanh lý ${res.data.maHopDong} thành công`,
           content: (
@@ -289,18 +298,28 @@ export const DanhSachHopDong: React.FC = () => {
                 )}
               </div>
               <div>• Tiền cọc ban đầu: <strong>{fmt(res.data.tienCocBanDau)}</strong></div>
-              {Number(res.data.khoanTreoQuyetToan || 0) > 0 ? (
+              {Number(res.data.khoanTreoQuyetToan || 0) > 0 && (
                 <>
                   <div>• Công nợ hóa đơn cũ: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoHoaDonCu || 0)}</strong></div>
                   <div>
                     • Điện/nước &amp; sửa chữa còn treo ({res.data.maHoaDonQuyetToan || 'Quyết toán'}):{' '}
                     <strong style={{ color: '#ea580c' }}>{fmt(res.data.khoanTreoQuyetToan || 0)}</strong>
                   </div>
-                  <div>• Tổng công nợ quyết toán: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoConLai)}</strong></div>
                 </>
-              ) : (
-                <div>• Công nợ hóa đơn: <strong style={{ color: '#dc2626' }}>{fmt(res.data.congNoConLai)}</strong></div>
               )}
+              <div>• Tổng công nợ trước khấu trừ: <strong style={{ color: '#dc2626' }}>{fmt(tongNoTruoc)}</strong></div>
+              {daKhauTruCoc > 0 && (
+                <div>
+                  • Đã khấu trừ từ tiền cọc:{' '}
+                  <strong style={{ color: '#0284c7' }}>− {fmt(daKhauTruCoc)}</strong>
+                </div>
+              )}
+              <div>
+                • Công nợ hóa đơn còn lại sau thanh lý:{' '}
+                <strong style={{ color: noSauKhauTru > 0 ? '#dc2626' : '#059669' }}>
+                  {fmt(noSauKhauTru)}
+                </strong>
+              </div>
               <div>• Tiền bồi thường hư hại: <strong style={{ color: '#d97706' }}>{fmt(res.data.tienBoiThuong)}</strong></div>
               <div>• Tiền hoàn trả lại khách: <strong style={{ color: '#059669' }}>{fmt(res.data.tienCocHoanTra)}</strong></div>
               {res.data.tongTienKhachPhaiDongThem > 0 && (
@@ -367,7 +386,7 @@ export const DanhSachHopDong: React.FC = () => {
     editForm.setFieldsValue({
       tienThue: contract.tienThue,
       tienCoc: contract.tienCoc,
-      chuKyThanhToan: contract.chuKyThanhToan || 1,
+      chuKyThanhToan: 1,
       ngayThanhToanHangThang: contract.ngayThanhToanHangThang || 5,
       quyDinh: contract.quyDinh || '',
     });
@@ -378,7 +397,7 @@ export const DanhSachHopDong: React.FC = () => {
     const res = await updateHopDong(editContract.id, {
       tienThue: Number(values.tienThue),
       tienCoc: Number(values.tienCoc),
-      chuKyThanhToan: Number(values.chuKyThanhToan),
+      chuKyThanhToan: 1,
       ngayThanhToanHangThang: Number(values.ngayThanhToanHangThang),
       quyDinh: values.quyDinh,
     });
@@ -863,6 +882,12 @@ export const DanhSachHopDong: React.FC = () => {
         liquidatePreview={liquidatePreview}
         liquidatePreviewLoading={liquidatePreviewLoading}
         getContractDebt={getContractDebt}
+        onChangeNgayTraPhong={(ngayTraIso) => {
+          if (liquidateContract) {
+            loadLiquidatePreview(liquidateContract.id, ngayTraIso);
+          }
+        }}
+        onNavigate={(path) => navigate(path)}
         onCancel={() => setLiquidateContract(null)}
         onFinish={handleSubmitLiquidate}
       />

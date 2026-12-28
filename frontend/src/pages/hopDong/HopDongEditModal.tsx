@@ -95,11 +95,12 @@ export const HopDongEditModal: React.FC<HopDongEditModalProps> = ({
           </Col>
           <Col span={12}>
             <Form.Item
-              label="Chu kỳ thanh toán (tháng/lần)"
+              label="Chu kỳ thanh toán (cố định)"
               name="chuKyThanhToan"
-              rules={[{ required: true, message: 'Vui lòng nhập chu kỳ thanh toán' }]}
+              rules={[{ required: true, message: 'Chu kỳ thanh toán cố định 1 tháng/lần' }]}
+              extra="Cố định 1 tháng/lần"
             >
-              <InputNumber min={1} max={12} style={{ width: '100%' }} addonAfter="tháng" />
+              <InputNumber min={1} max={1} disabled style={{ width: '100%' }} addonAfter="tháng / lần" />
             </Form.Item>
           </Col>
         </Row>

@@ -85,6 +85,7 @@ export enum DonViTinh {
 export enum PhuongThucThanhToan {
   TIEN_MAT = 'TIEN_MAT',
   CHUYEN_KHOAN = 'CHUYEN_KHOAN',
+  KHAU_TRU_COC = 'KHAU_TRU_COC',
 }
 
 export enum TinhTrangTaiSan {

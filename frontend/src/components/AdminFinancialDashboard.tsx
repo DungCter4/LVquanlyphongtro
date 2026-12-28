@@ -235,6 +235,7 @@ export const AdminFinancialDashboard: React.FC<{
     let overdueCount = 0;
     let bankPaid = 0;
     let cashPaid = 0;
+    let depositDeducted = 0;
 
     scopedInvoices.forEach((inv) => {
       const repairFee = getInvoiceRepairFee(inv);
@@ -255,14 +256,18 @@ export const AdminFinancialDashboard: React.FC<{
 
       let recordedBank = 0;
       let recordedCash = 0;
+      let recordedDeposit = 0;
       (inv.lichSuThanhToan || [])
         .filter((tt) => !tt.trangThai || tt.trangThai === 'THANH_CONG')
         .forEach((tt) => {
           if (tt.phuongThuc === 'CHUYEN_KHOAN') recordedBank += Number(tt.soTien || 0);
-          else recordedCash += Number(tt.soTien || 0);
+          else if (tt.phuongThuc === 'KHAU_TRU_COC' || tt.kenhThanhToan === 'KHAU_TRU_COC') {
+            recordedDeposit += Number(tt.soTien || 0);
+          } else recordedCash += Number(tt.soTien || 0);
         });
       bankPaid += recordedBank;
-      cashPaid += recordedCash + Math.max(0, paid - (recordedBank + recordedCash));
+      depositDeducted += recordedDeposit;
+      cashPaid += recordedCash + Math.max(0, paid - (recordedBank + recordedCash + recordedDeposit));
     });
 
     let landlordRepairCost = 0;
@@ -275,7 +280,7 @@ export const AdminFinancialDashboard: React.FC<{
       if (cost <= 0) return;
       repairWithCostCount++;
       if (yc.benChiTra === 'KHACH_THUE') {
-        if (!yc.maHoaDon && yc.trangThai === 'DA_SUA') {
+        if (!yc.maHoaDon && (yc.trangThai === 'DA_SUA' || yc.trangThai === 'DA_DONG')) {
           tenantRepairPending += cost;
         }
       } else {
@@ -395,6 +400,7 @@ export const AdminFinancialDashboard: React.FC<{
       overdueCount,
       bankPaid,
       cashPaid,
+      depositDeducted,
       landlordRepairCost,
       landlordRepairCount,
       tenantRepairPending,
