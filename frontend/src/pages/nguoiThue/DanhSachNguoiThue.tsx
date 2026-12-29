@@ -645,7 +645,7 @@ export const DanhSachNguoiThue: React.FC = () => {
             description="Nhóm này gồm các khách đã thanh lý/kết thúc hợp đồng và không còn phòng đang ở. Hệ thống khóa nút Xóa để bảo toàn dữ liệu hợp đồng, hóa đơn và công nợ trong CSDL; bạn có thể khóa tài khoản đăng nhập hoặc bấm Lập hợp đồng nếu khách quay lại thuê."
           />
         )}
-        <Table columns={columns} dataSource={filteredData} rowKey="id" pagination={{ pageSize: 8 }} />
+        <Table columns={columns} dataSource={filteredData} rowKey="id" pagination={{ pageSize: 5 }} />
       </Card>
 
       <NguoiThueFormModal

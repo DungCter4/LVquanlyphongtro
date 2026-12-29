@@ -587,7 +587,7 @@ export const DanhSachYeuCau: React.FC = () => {
       </Card>
 
       <Card style={{ borderRadius: 12 }}>
-        <Table columns={columns} dataSource={filteredData} rowKey="id" pagination={{ pageSize: 8 }} />
+        <Table columns={columns} dataSource={filteredData} rowKey="id" pagination={{ pageSize: 5 }} />
       </Card>
 
       {/* Modal Gửi Yêu Cầu Mới */}
