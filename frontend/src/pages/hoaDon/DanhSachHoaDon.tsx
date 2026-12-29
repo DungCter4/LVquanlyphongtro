@@ -76,6 +76,7 @@ export const DanhSachHoaDon: React.FC = () => {
     createHoaDon,
     capNhatDienNuocHoaDon,
     payHoaDon,
+    cancelHoaDon,
     refreshAllData,
     realtimeVersion,
   } = useData();
@@ -1111,12 +1112,48 @@ export const DanhSachHoaDon: React.FC = () => {
   const totalPaid = filteredData.reduce((sum: number, i) => sum + i.daThanhToan, 0);
   const totalDebt = filteredData.reduce((sum: number, i) => sum + i.conLai, 0);
 
+  const [cancellingInvoiceId, setCancellingInvoiceId] = useState<number | null>(null);
+
+  const handleCancelInvoice = (inv: HoaDonItem) => {
+    Modal.confirm({
+      title: `Xác nhận hủy hóa đơn ${inv.maHoaDon}?`,
+      content: (
+        <div style={{ lineHeight: 1.7 }}>
+          <div>
+            Hóa đơn phòng <strong>{inv.maPhong}</strong> kỳ <strong>T{inv.thang}/{inv.nam}</strong> ({fmtVnd(inv.tongTien)}) sẽ chuyển sang trạng thái <strong>Đã hủy</strong>.
+          </div>
+          <div style={{ marginTop: 6, color: '#475569', fontSize: 12.5 }}>
+            Các chỉ số điện nước &amp; phiếu sửa chữa gắn vào hóa đơn này sẽ được tự động mở khóa để bạn sửa lại và lập hóa đơn mới cho tháng {inv.thang}/{inv.nam}.
+          </div>
+        </div>
+      ),
+      okText: 'Xác nhận hủy hóa đơn',
+      okButtonProps: { danger: true },
+      cancelText: 'Quay lại',
+      onOk: async () => {
+        setCancellingInvoiceId(inv.id);
+        try {
+          const res = await cancelHoaDon(inv.id);
+          if (res.success) {
+            message.success(`Đã hủy hóa đơn ${inv.maHoaDon} và mở khóa chỉ số điện nước/sửa chữa liên quan!`);
+          } else {
+            message.error(res.message || 'Không thể hủy hóa đơn này!');
+          }
+        } finally {
+          setCancellingInvoiceId(null);
+        }
+      },
+    });
+  };
+
   const columns = useMemo(
     () =>
       buildHoaDonColumns({
         isTenant,
+        isManagerOrAdmin,
         chiSoList,
         remindingInvoiceId,
+        cancellingInvoiceId,
         getStatusTag,
         onOpenDetail: (invoice) => {
           setSelectedInvoice(invoice);
@@ -1126,8 +1163,9 @@ export const DanhSachHoaDon: React.FC = () => {
         onOpenApproval: () => setIsApprovalModalOpen(true),
         onOpenUpdateUtility: handleOpenUpdateUtility,
         onQuickRemindDebt: handleQuickRemindDebt,
+        onCancelInvoice: handleCancelInvoice,
       }),
-    [isTenant, chiSoList, remindingInvoiceId]
+    [isTenant, isManagerOrAdmin, chiSoList, remindingInvoiceId, cancellingInvoiceId]
   );
   return (
     <div>

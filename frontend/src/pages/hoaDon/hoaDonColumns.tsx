@@ -10,6 +10,7 @@ import {
   DollarOutlined,
   EyeOutlined,
   MoreOutlined,
+  StopOutlined,
   ThunderboltOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -26,26 +27,32 @@ import {
 
 interface BuildHoaDonColumnsParams {
   isTenant: boolean;
+  isManagerOrAdmin: boolean;
   chiSoList: ChiSoDienNuocItem[];
   remindingInvoiceId: number | null;
+  cancellingInvoiceId: number | null;
   getStatusTag: (record: HoaDonItem) => React.ReactNode;
   onOpenDetail: (invoice: HoaDonItem) => void;
   onOpenPay: (invoice: HoaDonItem) => void;
   onOpenApproval: () => void;
   onOpenUpdateUtility: (invoice: HoaDonItem) => void;
   onQuickRemindDebt: (invoice: HoaDonItem) => void;
+  onCancelInvoice: (invoice: HoaDonItem) => void;
 }
 
 export function buildHoaDonColumns({
   isTenant,
+  isManagerOrAdmin,
   chiSoList,
   remindingInvoiceId,
+  cancellingInvoiceId,
   getStatusTag,
   onOpenDetail,
   onOpenPay,
   onOpenApproval,
   onOpenUpdateUtility,
   onQuickRemindDebt,
+  onCancelInvoice,
 }: BuildHoaDonColumnsParams) {
   return [
     {
@@ -327,6 +334,22 @@ export function buildHoaDonColumns({
           label: 'Xem chi tiết / In phiếu A4',
           onClick: () => onOpenDetail(record),
         });
+        const canCancelInvoice =
+          isManagerOrAdmin &&
+          record.trangThai !== TrangThaiHoaDon.DA_HUY &&
+          (record.daThanhToan || 0) === 0 &&
+          (record.soPhieuChoDuyet || 0) === 0 &&
+          (record.lichSuThanhToan?.length || 0) === 0;
+        if (canCancelInvoice) {
+          moreMenuItems.push({ type: 'divider' });
+          moreMenuItems.push({
+            key: 'cancel',
+            danger: true,
+            icon: <StopOutlined />,
+            label: cancellingInvoiceId === record.id ? 'Đang hủy hóa đơn...' : 'Hủy hóa đơn',
+            onClick: () => onCancelInvoice(record),
+          });
+        }
 
         const hasUnpaidPrimary = record.conLai > 0 && record.trangThai !== TrangThaiHoaDon.DA_HUY;
 
@@ -353,7 +376,11 @@ export function buildHoaDonColumns({
                 ) : (
                   <Dropdown menu={{ items: moreMenuItems }} trigger={['click']} placement="bottomRight">
                     <Badge dot={hasRecordedPendingMeter} offset={[-2, 2]}>
-                      <Button size="small" icon={<MoreOutlined />} loading={remindingInvoiceId === record.id} />
+                      <Button
+                        size="small"
+                        icon={<MoreOutlined />}
+                        loading={remindingInvoiceId === record.id || cancellingInvoiceId === record.id}
+                      />
                     </Badge>
                   </Dropdown>
                 )}
