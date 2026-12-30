@@ -25,7 +25,7 @@ import {
 import { HoaDonItem } from '../../api/mockData';
 import { hoaDonApi } from '../../api/services';
 import { extractApiErrorMessage } from '../../api/axiosClient';
-import { VaiTro } from '../../types';
+import { TrangThaiHoaDon, VaiTro } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { useData } from '../../contexts/DataContext';
 import { useNavigate } from 'react-router-dom';
@@ -43,16 +43,22 @@ export const DanhSachCongNo: React.FC = () => {
   const [reminderText, setReminderText] = useState('');
   const [sendingReminder, setSendingReminder] = useState(false);
 
+  // Chỉ tính các hóa đơn hợp lệ (loại trừ DA_HUY)
+  const validInvoices = useMemo(
+    () => invoices.filter((inv) => inv.trangThai !== TrangThaiHoaDon.DA_HUY),
+    [invoices]
+  );
+
   const debtSuggestions = useMemo(
     () =>
-      (filterDebtOnly ? invoices.filter((i) => i.conLai > 0) : invoices).map((inv) => ({
+      (filterDebtOnly ? validInvoices.filter((i) => i.conLai > 0) : validInvoices).map((inv) => ({
         value: inv.tenNguoiThue || inv.maPhong,
         label: `${inv.tenNguoiThue} — ${inv.maHoaDon}`,
         subLabel: `Phòng ${inv.maPhong} • Kỳ ${inv.thang}/${inv.nam}`,
         tag: inv.maPhong,
         searchText: `${inv.maHoaDon} ${inv.maPhong} T${inv.thang}/${inv.nam}`,
       })),
-    [invoices, filterDebtOnly]
+    [validInvoices, filterDebtOnly]
   );
 
   if (role === VaiTro.NGUOI_THUE) {
@@ -72,16 +78,16 @@ export const DanhSachCongNo: React.FC = () => {
     );
   }
 
-  // Lọc chỉ những phòng còn nợ tiền
-  const filteredData = invoices.filter((inv) => {
+  // Lọc chỉ những hóa đơn hợp lệ còn nợ tiền
+  const filteredData = validInvoices.filter((inv) => {
     const matchSearch = matchesSearch(searchText, inv.maPhong, inv.tenNguoiThue, inv.maHoaDon);
     const matchDebt = filterDebtOnly ? inv.conLai > 0 : true;
     return matchSearch && matchDebt;
   });
 
-  // Tổng số tiền nợ
-  const totalDebt = invoices.reduce((sum, inv) => sum + inv.conLai, 0);
-  const debtRoomsCount = invoices.filter((inv) => inv.conLai > 0).length;
+  // Tổng số tiền nợ (chỉ tính hóa đơn hợp lệ, không tính DA_HUY)
+  const totalDebt = validInvoices.reduce((sum, inv) => sum + inv.conLai, 0);
+  const debtRoomsCount = validInvoices.filter((inv) => inv.conLai > 0).length;
 
   const openReminderModal = (inv: HoaDonItem) => {
     const amountFmt = new Intl.NumberFormat('vi-VN').format(inv.conLai);

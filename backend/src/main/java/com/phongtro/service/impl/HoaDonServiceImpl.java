@@ -956,7 +956,9 @@ public class HoaDonServiceImpl implements HoaDonService {
             List<ThanhToan> rawPayments,
             BigDecimal daThanhToan
     ) {
-        BigDecimal conLai = hd.getTongTien().subtract(daThanhToan);
+        BigDecimal conLai = (hd.getTrangThai() == TrangThaiHoaDon.DA_HUY)
+                ? BigDecimal.ZERO
+                : hd.getTongTien().subtract(daThanhToan);
         if (conLai.compareTo(BigDecimal.ZERO) < 0) conLai = BigDecimal.ZERO;
 
         List<ChiTietHoaDonDTO> chiTiet = rawDetails.stream()
