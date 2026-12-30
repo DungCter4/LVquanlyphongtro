@@ -404,27 +404,6 @@ export const NhapChiSo: React.FC = () => {
         )}
       </div>
 
-      <Card
-        style={{
-          marginBottom: 20,
-          borderRadius: 12,
-          background: '#f0fdf4',
-          borderColor: '#bbf7d0',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ fontSize: 24 }}>💡</div>
-          <div>
-            <div style={{ fontWeight: 600, color: '#166534' }}>
-              Quy tắc nghiệp vụ cốt lõi (Business Rule)
-            </div>
-            <div style={{ color: '#15803d', fontSize: 13 }}>
-              Hệ thống tự động kiểm tra: <strong>Chỉ số mới ≥ Chỉ số cũ</strong>. Chỉ số cũ được lấy cố định từ kỳ trước (không cho chỉnh sửa) và hệ thống sẽ chặn lưu nếu nhập chỉ số mới nhỏ hơn chỉ số cũ để chống sai sót hóa đơn.
-            </div>
-          </div>
-        </div>
-      </Card>
-
       {!isTenant && filterPhongId !== 'ALL' && (
         <Alert
           type="info"
